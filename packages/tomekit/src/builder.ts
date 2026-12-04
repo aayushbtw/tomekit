@@ -28,9 +28,11 @@ import { checkReferences } from "./reference";
 import {
   clearSnapshot,
   readSnapshot,
+  snapshotInputs,
   snapshotKey,
   writeSnapshot,
 } from "./snapshot";
+import type { Input } from "./snapshot";
 import { isPlainObject } from "./value";
 
 const MODULE_ID = "tomekit/content";
@@ -102,6 +104,16 @@ function matches(file: string, { exclude, include }: WatchGroup): boolean {
     include.some((pattern) => path.matchesGlob(file, pattern)) &&
     !exclude.some((pattern) => path.matchesGlob(file, pattern))
   );
+}
+
+/** `package.json` in every folder from the config's up to the root, whose `type`, `imports` and `name` decide how the config's imports resolve. */
+function packageFiles(configPath: string, root: string): string[] {
+  const folder = path.dirname(configPath);
+  const file = path.join(folder, "package.json");
+
+  return folder === root || folder === path.dirname(folder)
+    ? [file]
+    : [file, ...packageFiles(folder, root)];
 }
 
 function isConfig(value: unknown): value is Config {
@@ -392,6 +404,22 @@ class ContentBuilder {
       ),
     }));
 
+    const errors = [
+      ...loaded.flatMap((collection) => collection.errors),
+      ...references.errors,
+    ];
+
+    const modules = collections.flatMap(({ documents }) =>
+      documents.flatMap(({ module }) => (module === undefined ? [] : [module]))
+    );
+
+    // Started here, so its folders are listed while the module is generated and written.
+    const inputs = this.#snapshotInputs(snapshot, config, {
+      errors,
+      hasLockfile: key !== undefined,
+      modules,
+    });
+
     profile?.lap("references");
     const warnings = loaded.flatMap((collection) => collection.warnings);
 
@@ -404,10 +432,6 @@ class ContentBuilder {
 
     profile?.lap("generate");
     let typesWritten: string | undefined;
-
-    const modules = collections.flatMap(({ documents }) =>
-      documents.flatMap(({ module }) => (module === undefined ? [] : [module]))
-    );
 
     // A build a change made stale leaves the files to the build after it.
     const current = this.#version === version;
@@ -448,20 +472,8 @@ class ContentBuilder {
       0
     );
 
-    const errors = [
-      ...loaded.flatMap((collection) => collection.errors),
-      ...references.errors,
-    ];
-
     if (snapshot !== undefined && current) {
-      await this.#saveSnapshot(snapshot, {
-        config,
-        documents,
-        errors,
-        hasLockfile: key !== undefined,
-        modules,
-        warnings,
-      });
+      await this.#saveSnapshot(snapshot, { documents, inputs, warnings });
     }
 
     profile?.lap("write");
@@ -499,52 +511,84 @@ class ContentBuilder {
     };
   }
 
-  async #saveSnapshot(
-    snapshot: SnapshotStart,
+  /** What the build read, or `undefined` when it records no snapshot or the next build can't replay it. Never rejects, since nothing awaits it until the outputs are written. */
+  async #snapshotInputs(
+    snapshot: SnapshotStart | undefined,
+    config: Config,
     {
-      config,
-      documents,
       errors,
       hasLockfile,
       modules,
-      warnings,
     }: {
-      config: Config;
-      documents: number;
       errors: readonly ContentError[];
       /** Without one, a package upgrade would go unnoticed. */
       hasLockfile: boolean;
       modules: readonly string[];
-      warnings: readonly string[];
     }
-  ): Promise<void> {
-    const { root } = this.#options;
+  ): Promise<Input[] | undefined> {
+    const { configPath, root } = this.#options;
 
     // Errors are reported again by the next build. Any other loader must run on every build.
     const replayable =
+      snapshot !== undefined &&
       hasLockfile &&
       errors.length === 0 &&
       Object.values(config.collections).every((collection) =>
         hasStableEntries(collection.loader.load)
       );
 
-    if (!replayable || !(await snapshot.cleared)) {
+    if (!replayable) {
+      return undefined;
+    }
+
+    // Only a cache: a snapshot that isn't saved means the next build runs in full.
+    try {
+      return await snapshotInputs({
+        files: [
+          path.join(root, "tsconfig.json"),
+          ...packageFiles(configPath, root),
+          ...modules.map((module) => path.join(root, module)),
+        ],
+        imports: this.#dependencies,
+        patterns: [...this.#watched.values()]
+          .flat()
+          .flatMap((group) => group.include),
+        root,
+        watched: this.watchTargets,
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #saveSnapshot(
+    snapshot: SnapshotStart,
+    {
+      documents,
+      inputs,
+      warnings,
+    }: {
+      documents: number;
+      inputs: Promise<Input[] | undefined>;
+      warnings: readonly string[];
+    }
+  ): Promise<void> {
+    const { root } = this.#options;
+    const [listed, cleared] = await Promise.all([inputs, snapshot.cleared]);
+
+    if (listed === undefined || !cleared) {
       return;
     }
 
     try {
       writeSnapshot(this.#snapshotFile(), {
         documents,
-        files: [
-          path.join(root, "tsconfig.json"),
-          ...modules.map((module) => path.join(root, module)),
-        ],
+        inputs: listed,
         key: snapshot.key,
         marker: snapshot.marker,
         outputs: OUTPUTS.map((output) => path.join(root, OUTPUT, output)),
         root,
         warnings,
-        watched: this.watchTargets,
       });
     } catch {
       // Only a cache: a snapshot that isn't saved means the next build runs in full.

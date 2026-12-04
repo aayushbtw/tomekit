@@ -1,13 +1,7 @@
 import { hash } from "node:crypto";
-import type { Dirent, Stats } from "node:fs";
-import {
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { WatchTarget } from "./builder";
@@ -16,7 +10,7 @@ import { isNumber, isString } from "./kind";
 import { isPlainObject } from "./value";
 
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
-const FORMAT = "3";
+const FORMAT = "4";
 
 /** A path the build read, relative to the root: only the path when it was missing; a folder's `entries` are everything under it, relative to it. */
 type Input =
@@ -154,69 +148,60 @@ function snapshotKey(root: string, configPath: string): string {
   );
 }
 
-/** Skips dot folders and `ignore`d folders like `FileWatcher`. Throws on a symlinked folder, since `fs.glob` enters one on Windows and older Node, which this can't follow. */
-function entriesOf(
+/** Skips dot folders and `ignore`d folders like `FileWatcher`. Throws on a symlink: `statSync` follows it, so a retargeted link, or one through a retargeted folder, would look unchanged. */
+async function entriesOf(
   folder: string,
   ignore: readonly string[],
-  listed: ReadonlyMap<string, Dirent[]>,
   under = ""
-): string[] {
-  const at = path.join(folder, under);
-  const entries = listed.get(at) ?? readdirSync(at, { withFileTypes: true });
-
-  return entries.flatMap((entry: Dirent) => {
-    const child = path.join(under, entry.name);
-
-    if (
-      entry.isSymbolicLink() &&
-      statSync(path.join(folder, child), {
-        throwIfNoEntry: false,
-      })?.isDirectory() === true
-    ) {
-      throw new Error(`symlinked folder: ${child}`);
-    }
-
-    if (!entry.isDirectory()) {
-      return [child];
-    }
-
-    if (
-      entry.name.startsWith(".") ||
-      ignore.some((pattern) =>
-        path.matchesGlob(path.join(folder, child), pattern)
-      )
-    ) {
-      return [];
-    }
-
-    return [child, ...entriesOf(folder, ignore, listed, child)];
+): Promise<string[]> {
+  const entries = await readdir(`${folder}${path.sep}${under}`, {
+    withFileTypes: true,
   });
-}
 
-/** Every folder under `folder` with its entries, but in `node_modules` and dot folders. Throws on a symlink: imports resolve through one to real paths, so no input records it. */
-function listTree(
-  folder: string,
-  listed = new Map<string, Dirent[]>()
-): Map<string, Dirent[]> {
-  const entries = readdirSync(folder, { withFileTypes: true });
+  // Before any nested listing starts, so none is left to reject unawaited.
+  if (entries.some((entry) => entry.isSymbolicLink())) {
+    throw new Error(`symlink in ${folder}${path.sep}${under}`);
+  }
 
-  listed.set(folder, entries);
+  const children: string[] = [];
+  const nested: Promise<string[]>[] = [];
 
   for (const entry of entries) {
-    if (entry.name === "node_modules") {
+    const child = `${under}${entry.name}`;
+
+    if (
+      entry.isDirectory() &&
+      (entry.name.startsWith(".") ||
+        ignore.some((pattern) =>
+          path.matchesGlob(`${folder}${path.sep}${child}`, pattern)
+        ))
+    ) {
       continue;
     }
 
-    if (entry.isSymbolicLink()) {
-      throw new Error(`symlink: ${path.join(folder, entry.name)}`);
-    }
+    children.push(child);
 
-    if (entry.isDirectory() && !entry.name.startsWith(".")) {
-      listTree(path.join(folder, entry.name), listed);
+    if (entry.isDirectory()) {
+      nested.push(entriesOf(folder, ignore, `${child}${path.sep}`));
     }
   }
 
-  return listed;
+  const listed = await Promise.all(nested);
+
+  return [...children, ...listed.flat()];
+}
+
+/** `entriesOf` as an input, or `undefined` instead of rejecting, since a caller that throws before awaiting it would leave it unhandled. */
+async function listInput(
+  relative: string,
+  folder: string,
+  ignore: readonly string[]
+): Promise<Input | undefined> {
+  try {
+    return [relative, await entriesOf(folder, ignore)];
+  } catch {
+    return undefined;
+  }
 }
 
 /** The snapshot in `file` when it has `key`, nothing it read changed since it started, and what it wrote is as it left it. */
@@ -298,55 +283,57 @@ async function clearSnapshot(file: string, marker: string): Promise<boolean> {
   }
 }
 
-/** Does nothing when another build marked `file` since; paths under a `watched` folder are left to that folder. */
-function writeSnapshot(
-  file: string,
-  {
-    documents,
-    files,
-    key,
-    marker,
-    outputs,
-    root,
-    warnings,
-    watched,
-  }: {
-    documents: number;
-    /** Files the build read besides `watched`, tomekit's code and the lockfiles. */
-    files: readonly string[];
-    key: string;
-    marker: string;
-    outputs: readonly string[];
-    root: string;
-    warnings: readonly string[];
-    watched: readonly WatchTarget[];
-  }
-): void {
+/** What a build read, for `writeSnapshot`; paths under a `watched` folder are left to that folder. Throws when a change to one might not show. */
+async function snapshotInputs({
+  files,
+  imports,
+  patterns,
+  root,
+  watched,
+}: {
+  /** Files the build read besides `watched`, tomekit's code and the lockfiles. */
+  files: readonly string[];
+  /** What the config imports, from `runnerImport`. */
+  imports: readonly string[];
+  /** Every `watch` include pattern, absolute. */
+  patterns: readonly string[];
+  root: string;
+  watched: readonly WatchTarget[];
+}): Promise<Input[]> {
   const prefix = prefixOf(root);
-  const started = statOf(file)?.mtimeMs;
-
-  if (started === undefined || readFileSync(file, "utf-8") !== marker) {
-    return;
-  }
-
   const inputs: Input[] = [];
+  const listed: Promise<Input | undefined>[] = [];
   const seen = new Set<string>();
   const folders: string[] = [];
   const inRoot = `${root}${path.sep}`;
   const code = import.meta.dirname;
-  // tomekit's own modules are left to `code`, which holds every one.
-  const targets = watched.filter(
-    (target) => !target.path.startsWith(`${code}${path.sep}`)
-  );
+  const inCode = `${code}${path.sep}`;
 
-  // Folders outside the root can't be walked like it for symlinks.
+  // A local import resolves through links, `package.json` fields and files that don't exist yet, which its path can't show. Packages are left to the lockfile.
+  if (imports.some((input) => !input.startsWith(inCode))) {
+    throw new Error("the config imports a local file");
+  }
+
+  // `entriesOf` skips dot folders, which a pattern can still match.
+  if (
+    patterns.some((pattern) =>
+      relativeTo(root, pattern)
+        .split(path.sep)
+        .some((segment) => segment.startsWith("."))
+    )
+  ) {
+    throw new Error("a pattern names a dot folder");
+  }
+
+  // tomekit's own modules are left to `code`, which holds every one.
+  const targets = watched.filter((target) => !target.path.startsWith(inCode));
+
+  // `addParents` stops at the root, so a folder replaced above an input outside it wouldn't show.
   for (const input of [...targets.map((target) => target.path), ...files]) {
     if (input !== root && !input.startsWith(inRoot)) {
       throw new Error(`outside the root: ${input}`);
     }
   }
-
-  const listed = listTree(root);
 
   function statInput(relative: string): Stats | undefined {
     const stats = lstatOf(located(prefix, relative));
@@ -359,9 +346,11 @@ function writeSnapshot(
     return stats;
   }
 
-  function add(input: string, ignore: readonly string[]) {
-    const relative = relativeTo(root, input);
-
+  function add(
+    input: string,
+    ignore: readonly string[],
+    relative = relativeTo(root, input)
+  ) {
     if (seen.has(relative)) {
       return;
     }
@@ -375,10 +364,11 @@ function writeSnapshot(
       return;
     }
 
-    inputs.push([
-      relative,
-      stats.isDirectory() ? entriesOf(input, ignore, listed) : [],
-    ]);
+    if (stats.isDirectory()) {
+      listed.push(listInput(relative, input, ignore));
+    } else {
+      inputs.push([relative, []]);
+    }
 
     // Only a folder that skips nothing holds every file under it.
     if (stats.isDirectory() && ignore.length === 0) {
@@ -392,9 +382,12 @@ function writeSnapshot(
   // Up to the closest folder with a lockfile, the one `codeKey` reads.
   for (const folder of foldersUp(root)) {
     const before = inputs.length;
+    // Once per folder: `path.relative` costs more than the `lstat`.
+    const base =
+      folder === root ? "" : `${relativeTo(root, folder)}${path.sep}`;
 
     for (const name of LOCKFILES) {
-      add(path.join(folder, name), []);
+      add(path.join(folder, name), [], `${base}${name}`);
     }
 
     if (inputs.slice(before).some((input) => input.length === 2)) {
@@ -446,6 +439,44 @@ function writeSnapshot(
     }
   }
 
+  for (const input of await Promise.all(listed)) {
+    if (input === undefined) {
+      throw new Error("a folder holds a symlink or can't be listed");
+    }
+
+    inputs.push(input);
+  }
+
+  return inputs;
+}
+
+/** Does nothing when another build marked `file` since. */
+function writeSnapshot(
+  file: string,
+  {
+    documents,
+    inputs,
+    key,
+    marker,
+    outputs,
+    root,
+    warnings,
+  }: {
+    documents: number;
+    inputs: Input[];
+    key: string;
+    marker: string;
+    outputs: readonly string[];
+    root: string;
+    warnings: readonly string[];
+  }
+): void {
+  const started = statOf(file)?.mtimeMs;
+
+  if (started === undefined || readFileSync(file, "utf-8") !== marker) {
+    return;
+  }
+
   const snapshot: Snapshot = {
     documents,
     inputs,
@@ -468,8 +499,10 @@ function writeSnapshot(
 
 export {
   clearSnapshot,
+  type Input,
   readSnapshot,
   type Snapshot,
+  snapshotInputs,
   snapshotKey,
   writeSnapshot,
 };

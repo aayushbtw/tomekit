@@ -87,11 +87,11 @@ So `transform` must depend only on its arguments and the code it imports. Read a
 `vite build`, `tomekit build` and `tomekit/register` go further. When nothing changed since the last of them, they keep `.tomekit` as it is, without importing `tomekit.config.ts` or running any loader, schema or transform. Nothing changed means the same:
 
 - content files and folders
-- `tomekit.config.ts` and the files it imports
+- `tomekit.config.ts`
 - lockfile, and the versions of tomekit and of Node or Bun
-- `tsconfig.json` and the files in `.tomekit`
+- `package.json`, `tsconfig.json` and the files in `.tomekit`
 - environment variables
 
-So code at the top level of your config, eg a `console.log`, doesn't run on such a build. A build with errors runs in full every time, so its errors show again, and so does a build with a loader other than `directory()`, since your loader must run on every build. So does a project with a symlink outside `node_modules` and hidden folders, since retargeting a link doesn't show in the files' times, or with content or config imports outside the project folder. Files your config, a schema or a transform reads without importing them, eg a `.env` file loaded by `dotenv` or a YAML list of authors, aren't part of it, so editing one replays the old build. Read such a file in a [loader](/collections#your-own-loader) instead, which turns this off. The dev server and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
+So code at the top level of your config, eg a `console.log`, doesn't run on such a build. This only applies when your config imports nothing but packages. A config that imports a local file builds in full every time, and so does a build with errors, so its errors show again, or with a loader other than `directory()`, since your loader must run on every build. So does a project with a symlink in a content folder, content outside the project folder, or a `files` pattern that names a hidden folder, eg `**/.drafts/*.md`. Files your config, a schema or a transform reads without importing them aren't part of it, eg a `.env` file loaded by `dotenv`, a YAML list of authors, or files read by `readFileSync` or `import.meta.glob` at the top level of your config, so editing one replays the old build. Read such a file in a [loader](/collections#your-own-loader) instead, which turns this off. The dev server and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
 
 tomekit can't see changes to a package linked from your workspace, since the lockfile stays the same. After editing one that your config imports, eg for a schema or a transform, delete `.tomekit/cache`. Deleting `.tomekit` is always safe: the next build writes it again.

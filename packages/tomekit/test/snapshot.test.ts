@@ -11,7 +11,6 @@ const config = `
 import { writeFileSync } from "node:fs";
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
-import { suffix } from "./suffix.ts";
 
 globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;
 
@@ -25,7 +24,7 @@ export default defineConfig({
           writeFileSync(import.meta.dirname + "/content/posts/hello.md", "---\\ntitle: Later\\n---\\n");
         }
 
-        return { metadata: { title: metadata.title + suffix } };
+        return { metadata: { title: metadata.title + "!" } };
       },
     },
   },
@@ -71,8 +70,8 @@ async function createSnapshotProject(files: Record<string, string> = {}) {
     "content/posts/hello.md": HELLO,
     "content/posts/world.md": "---\ntitle: World\n---\n",
     // Its own, so the snapshot never depends on the repo's.
+    "package.json": "{}\n",
     "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
-    "suffix.ts": 'export const suffix = "!";\n',
     "tomekit.config.ts": config,
     ...files,
   });
@@ -210,52 +209,60 @@ describe("the snapshot in .tomekit", () => {
     expect(rebuilt.code).toContain('"Elsewhere!"');
   });
 
-  it.each([
-    ["settings", "settings"],
-    ["a nested folder", "lib/b/link"],
-  ])(
-    "rebuilds after a symlinked %s the config imports through is retargeted",
-    async (_, link) => {
-      const { root } = await createSnapshotProject({
-        "lib/b/keep.ts": "",
-        "original/suffix.ts": 'export const suffix = " A";\n',
-        "retargeted/suffix.ts": 'export const suffix = " B";\n',
-        "tomekit.config.ts": config.replace(
-          "./suffix.ts",
-          `./${link}/suffix.ts`
-        ),
-      });
-      const at = path.join(root, link);
-
-      await symlink(path.join(root, "original"), at);
-      await wait(50);
-      await build(root);
-      await build(root);
-
-      await rm(at);
-      await symlink(path.join(root, "retargeted"), at);
-
-      const rebuilt = await build(root);
-
-      expect(rebuilt.imported).toBeTruthy();
-      expect(rebuilt.code).toContain('"Hello B"');
-    }
-  );
-
-  it.each([
-    ["content", '"content/posts"', "posts"],
-    ["a module the config imports", '"./suffix.ts"', "suffix.ts"],
-  ])("never replays a build with %s outside the root", async (_, from, to) => {
-    const shared = await createProject({
-      "posts/hello.md": HELLO,
-      "suffix.ts": 'export const suffix = "!";\n',
+  it("never replays a build with a symlinked content file", async () => {
+    const { root } = await createSnapshotProject({
+      "elsewhere/linked.md": "---\ntitle: Linked\n---\n",
     });
+
+    await symlink(
+      path.join(root, "elsewhere/linked.md"),
+      path.join(root, "content/posts/linked.md")
+    );
+    await wait(50);
+    await build(root);
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it("never replays a build whose config imports a local file", async () => {
+    const { root } = await createSnapshotProject({
+      "suffix.ts": 'export const suffix = "!";\n',
+      "tomekit.config.ts": `import "./suffix.ts";\n${config}`,
+    });
+
+    await build(root);
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it("rebuilds after adding a file to a dot folder a files pattern names", async () => {
+    const { root, write } = await createSnapshotProject({
+      "content/posts/.drafts/old.md": "---\ntitle: Old\n---\n",
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        '"content/posts", { files: ["*.md", "**/.drafts/*.md"] }'
+      ),
+    });
+
+    await build(root);
+
+    await write({
+      "content/posts/.drafts/later.md": "---\ntitle: Later\n---\n",
+    });
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"Later!"');
+  });
+
+  it("never replays a build with content outside the root", async () => {
+    const shared = await createProject({ "posts/hello.md": HELLO });
     const { root, write } = await createSnapshotProject();
 
     await write({
       "tomekit.config.ts": config.replace(
-        from,
-        JSON.stringify(path.relative(root, path.join(shared.root, to)))
+        '"content/posts"',
+        JSON.stringify(path.relative(root, path.join(shared.root, "posts")))
       ),
     });
     await wait(50);
@@ -275,7 +282,7 @@ describe("the snapshot in .tomekit", () => {
     expect(rebuilt.code).not.toContain('"hello"');
   });
 
-  it.each(["tomekit.config.ts", "suffix.ts", "pnpm-lock.yaml"])(
+  it.each(["tomekit.config.ts", "package.json", "pnpm-lock.yaml"])(
     "rebuilds after %s changes",
     async (file) => {
       const { root, write } = await createSnapshotProject();

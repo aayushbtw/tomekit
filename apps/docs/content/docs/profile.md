@@ -36,7 +36,7 @@ The unindented rows are stages. They run one after another, so they add up to th
 - `collections`: running every loader, schema and transform.
 - `references`: checking [references](/collections#references) between collections.
 - `generate`: building the `tomekit/content` module.
-- `write`: writing `.tomekit/`, including the types, the cache and the snapshot the next build checks.
+- `write`: writing `.tomekit/`, including the types, the cache and the snapshot the next build checks. Listing the content folders for the snapshot starts in `references` and overlaps the writes.
 
 The indented rows split `collections`. Entries are built in parallel, so each row is the time spent in that step, added up over every entry:
 
