@@ -235,25 +235,28 @@ describe("the snapshot in .tomekit", () => {
     await expect(build(root)).resolves.toMatchObject({ imported: true });
   });
 
-  it("rebuilds after adding a file to a dot folder a files pattern names", async () => {
-    const { root, write } = await createSnapshotProject({
-      "content/posts/.drafts/old.md": "---\ntitle: Old\n---\n",
-      "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        '"content/posts", { files: ["*.md", "**/.drafts/*.md"] }'
-      ),
-    });
+  it.each(["**/.drafts/*.md", "{.drafts,x}/*.md", "[.]drafts/*.md"])(
+    "rebuilds after adding a file to a dot folder %s names",
+    async (pattern) => {
+      const { root, write } = await createSnapshotProject({
+        "content/posts/.drafts/old.md": "---\ntitle: Old\n---\n",
+        "tomekit.config.ts": config.replace(
+          '"content/posts"',
+          `"content/posts", { files: ["*.md", ${JSON.stringify(pattern)}] }`
+        ),
+      });
 
-    await build(root);
+      await build(root);
 
-    await write({
-      "content/posts/.drafts/later.md": "---\ntitle: Later\n---\n",
-    });
-    const rebuilt = await build(root);
+      await write({
+        "content/posts/.drafts/later.md": "---\ntitle: Later\n---\n",
+      });
+      const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
-    expect(rebuilt.code).toContain('"Later!"');
-  });
+      expect(rebuilt.imported).toBeTruthy();
+      expect(rebuilt.code).toContain('"Later!"');
+    }
+  );
 
   it("never replays a build with content outside the root", async () => {
     const shared = await createProject({ "posts/hello.md": HELLO });

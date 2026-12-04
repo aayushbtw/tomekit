@@ -12,6 +12,9 @@ import { isPlainObject } from "./value";
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
 const FORMAT = "4";
 
+/** A pattern part that can match a dot folder, eg `.drafts`, `{.drafts,x}` or `[.]drafts`. */
+const DOT_SEGMENT = /(?:^|[/\\{,[])\./u;
+
 /** A path the build read, relative to the root: only the path when it was missing; a folder's `entries` are everything under it, relative to it. */
 type Input =
   | readonly [file: string]
@@ -315,13 +318,7 @@ async function snapshotInputs({
   }
 
   // `entriesOf` skips dot folders, which a pattern can still match.
-  if (
-    patterns.some((pattern) =>
-      relativeTo(root, pattern)
-        .split(path.sep)
-        .some((segment) => segment.startsWith("."))
-    )
-  ) {
+  if (patterns.some((pattern) => DOT_SEGMENT.test(relativeTo(root, pattern)))) {
     throw new Error("a pattern names a dot folder");
   }
 
