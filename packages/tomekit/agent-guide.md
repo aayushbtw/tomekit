@@ -81,6 +81,7 @@ if (posts.has(params.slug)) posts.get(params.slug); // has narrows to a slug
 - **`transform` returns only `metadata` and/or `body`**; what it leaves out stays. Put derived values, eg `url` or `headings`, inside `metadata`.
 - **`transform` returns data only**: plain objects, arrays, strings, numbers, booleans, `null`, `Date`, `Map`, `Set`, `URL`, `RegExp`. Functions and class instances fail the build.
 - **`transform` must be pure.** Results are cached per entry in `.tomekit/cache`. Fetch anything else, eg an API or git dates, in a loader and pass it in as metadata.
+- **No side effects in the config.** When nothing changed, `vite build`, `tomekit build` and `tomekit/register` reuse `.tomekit` without importing it.
 - **Drafts: `skip()`**, not a filter at read time. Skipped documents are gone from `documents()`, `slugs()` and the types.
 - **Links between collections go in `references`**, so a wrong slug fails the build and following one needs no `undefined` check.
 - **Strict schemas** (`z.strictObject`), so a misspelled frontmatter key fails the build. `z.coerce.date()` for dates.

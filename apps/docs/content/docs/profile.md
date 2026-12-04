@@ -13,6 +13,7 @@ TOMEKIT_PROFILE=1 vite build
 
 ```txt title="Output"
 [tomekit] profile of a build of 1000 documents in 319.1 ms
+  snapshot           0.1 ms
   config            75.5 ms
   collections      235.0 ms
     parse           21.9 ms  1000 files
@@ -24,17 +25,18 @@ TOMEKIT_PROFILE=1 vite build
   references         0.6 ms
   generate           3.2 ms
   write              4.6 ms
-  other              0.1 ms
+  other              0.0 ms
 Stages add up to the total. Indented phases are CPU time summed over entries, and add up to collections.
 ```
 
 The unindented rows are stages. They run one after another, so they add up to the total:
 
+- `snapshot`: checking whether anything changed since the last build. When nothing did, `vite build`, `tomekit build` and `tomekit/register` stop here and every other row is 0. See [Builds where nothing changed](/transform#builds-where-nothing-changed).
 - `config`: importing `tomekit.config.ts`, only when it or a file it imports changed, and working out whether the cache still holds.
 - `collections`: running every loader, schema and transform.
 - `references`: checking [references](/collections#references) between collections.
 - `generate`: building the `tomekit/content` module.
-- `write`: writing `.tomekit/`, including the types and the cache.
+- `write`: writing `.tomekit/`, including the types, the cache and the snapshot the next build checks.
 
 The indented rows split `collections`. Entries are built in parallel, so each row is the time spent in that step, added up over every entry:
 

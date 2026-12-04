@@ -1,0 +1,227 @@
+import { readFile, rm } from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+import { ContentBuilder } from "../src/builder";
+import { createProject, SOURCE } from "./project";
+
+// Counts its imports on `globalThis`, which the config shares with the test.
+// Rewrites hello.md while the build runs when `globalThis.tomekitRewrite` is set.
+const config = `
+import { writeFileSync } from "node:fs";
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+import { suffix } from "./suffix.ts";
+
+globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ title: z.string() }),
+      transform: ({ metadata }) => {
+        if (globalThis.tomekitRewrite) {
+          writeFileSync(import.meta.dirname + "/content/posts/hello.md", "---\\ntitle: Later\\n---\\n");
+        }
+
+        return { metadata: { title: metadata.title + suffix } };
+      },
+    },
+  },
+});
+`;
+
+const custom = `
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    data: {
+      loader: {
+        load: () => {
+          globalThis.tomekitLoads = (globalThis.tomekitLoads ?? 0) + 1;
+          return { entries: [{ slug: "one" }] };
+        },
+      },
+      schema: z.object({}),
+    },
+  },
+});
+`;
+
+declare global {
+  var tomekitImports: number | undefined;
+  var tomekitLoads: number | undefined;
+  var tomekitRewrite: boolean | undefined;
+}
+
+const HELLO = "---\ntitle: Hello\n---\n";
+
+async function createSnapshotProject(files: Record<string, string> = {}) {
+  onTestFinished(() => {
+    globalThis.tomekitImports = 0;
+    globalThis.tomekitLoads = 0;
+    globalThis.tomekitRewrite = false;
+    vi.unstubAllEnvs();
+  });
+
+  const project = await createProject({
+    "content/posts/hello.md": HELLO,
+    "content/posts/world.md": "---\ntitle: World\n---\n",
+    // Its own, so the snapshot never depends on the repo's.
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    "suffix.ts": 'export const suffix = "!";\n',
+    "tomekit.config.ts": config,
+    ...files,
+  });
+
+  // Past the window in which a build treats a file as changed while it ran.
+  await wait(50);
+
+  return project;
+}
+
+/** A build by a new builder, as each `vite build` runs one, and whether it imported the config. */
+async function build(root: string) {
+  const imports = globalThis.tomekitImports ?? 0;
+
+  const builder = new ContentBuilder({
+    configPath: path.join(root, "tomekit.config.ts"),
+    dev: false,
+    rebuilds: false,
+    root,
+  });
+
+  const { code, errors, warnings } = await builder.load();
+
+  return {
+    code,
+    errors: errors.map((error) => error.message),
+    imported: globalThis.tomekitImports !== imports,
+    warnings,
+  };
+}
+
+/** Builds `root`, and checks that the build after it replays it. */
+async function record(root: string) {
+  const recorded = await build(root);
+
+  await expect(build(root)).resolves.toStrictEqual({
+    ...recorded,
+    imported: false,
+  });
+
+  return recorded;
+}
+
+describe("the snapshot in .tomekit", () => {
+  it("replays a build where nothing changed, without importing the config", async () => {
+    const { root } = await createSnapshotProject();
+
+    const recorded = await record(root);
+
+    expect(recorded.imported).toBeTruthy();
+    await expect(
+      readFile(path.join(root, ".tomekit/content.js"), "utf-8")
+    ).resolves.toBe(recorded.code);
+  });
+
+  it.each([
+    ["editing", { "content/posts/hello.md": "---\ntitle: Hallo\n---\n" }],
+    ["adding", { "content/posts/later.md": "---\ntitle: Later\n---\n" }],
+  ])("rebuilds after %s a content file", async (_, files) => {
+    const { root, write } = await createSnapshotProject();
+    await record(root);
+
+    await write(files);
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toMatch(/"Hallo!"|"Later!"/u);
+  });
+
+  it("rebuilds after deleting a content file", async () => {
+    const { root } = await createSnapshotProject();
+    await record(root);
+
+    await rm(path.join(root, "content/posts/hello.md"));
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).not.toContain('"hello"');
+  });
+
+  it.each(["tomekit.config.ts", "suffix.ts", "pnpm-lock.yaml"])(
+    "rebuilds after %s changes",
+    async (file) => {
+      const { root, write } = await createSnapshotProject();
+      await record(root);
+
+      const source = await readFile(path.join(root, file), "utf-8");
+      await write({ [file]: `${source}\n` });
+
+      await expect(build(root)).resolves.toMatchObject({ imported: true });
+    }
+  );
+
+  it("rebuilds after an environment variable changes", async () => {
+    vi.stubEnv("TOMEKIT_SNAPSHOT_TEST", "one");
+    const { root } = await createSnapshotProject();
+    await record(root);
+
+    vi.stubEnv("TOMEKIT_SNAPSHOT_TEST", "two");
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it("rebuilds after a generated file changes", async () => {
+    const { root, write } = await createSnapshotProject();
+    const recorded = await record(root);
+
+    await write({ ".tomekit/content.js": "export {};\n" });
+
+    await expect(build(root)).resolves.toStrictEqual(recorded);
+  });
+
+  it("never replays a build whose content changed while it ran", async () => {
+    const { root } = await createSnapshotProject();
+
+    globalThis.tomekitRewrite = true;
+    const stale = await build(root);
+    globalThis.tomekitRewrite = false;
+    const next = await build(root);
+
+    expect(stale.code).toContain('"Hello!"');
+    expect(next.code).toContain('"Later!"');
+  });
+
+  it("runs a loader other than directory() on every build", async () => {
+    const { root } = await createSnapshotProject({
+      "tomekit.config.ts": custom,
+    });
+
+    await build(root);
+    await build(root);
+
+    expect(globalThis.tomekitLoads).toBe(2);
+  });
+
+  it("reports a build's errors again on the next build", async () => {
+    const { root } = await createSnapshotProject({
+      "content/posts/broken.md": "---\ntitle: 1\n---\n",
+    });
+
+    await build(root);
+
+    await expect(build(root)).resolves.toMatchObject({
+      errors: [
+        "content/posts/broken.md:2:1: title: Invalid input: expected string, received number",
+      ],
+      imported: true,
+    });
+  });
+});

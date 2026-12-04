@@ -10,6 +10,7 @@ const PROFILE = Symbol.for("tomekit.profile");
 
 /** Parts of a build that run one after another, so their times add up to the build's. */
 const STAGES = [
+  "snapshot",
   "config",
   "collections",
   "references",
@@ -121,6 +122,7 @@ class Profile implements PhaseRecorder {
     config: 0,
     generate: 0,
     references: 0,
+    snapshot: 0,
     write: 0,
   };
   readonly #phases: Record<Phase, PhaseTime> = {

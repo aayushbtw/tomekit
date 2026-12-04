@@ -82,4 +82,16 @@ Dev and builds keep separate results, since `dev` can change what a transform re
 
 So `transform` must depend only on its arguments and the code it imports. Read anything else, eg a file's last commit date or data from an API, in a [loader](/collections#your-own-loader), which runs on every build, and pass it in as metadata.
 
-tomekit can't see changes to a package linked from your workspace, since the lockfile stays the same. After editing one that a transform uses, delete `.tomekit/cache`. Deleting `.tomekit` is always safe: the next build writes it again.
+### Builds where nothing changed
+
+`vite build`, `tomekit build` and `tomekit/register` go further. When nothing changed since the last of them, they keep `.tomekit` as it is, without importing `tomekit.config.ts` or running any loader, schema or transform. Nothing changed means the same:
+
+- content files and folders
+- `tomekit.config.ts` and the files it imports
+- lockfile, and the versions of tomekit and of Node or Bun
+- `tsconfig.json` and the files in `.tomekit`
+- environment variables
+
+So code at the top level of your config, eg a `console.log`, doesn't run on such a build. A build with errors runs in full every time, so its errors show again, and so does a build with a loader other than `directory()`, since your loader must run on every build. The dev server and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
+
+tomekit can't see changes to a package linked from your workspace, since the lockfile stays the same. After editing one that your config imports, eg for a schema or a transform, delete `.tomekit/cache`. Deleting `.tomekit` is always safe: the next build writes it again.

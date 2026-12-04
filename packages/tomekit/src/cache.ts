@@ -498,4 +498,12 @@ async function writeCache(
   await replaceFile(file, JSON.stringify(contents));
 }
 
-export { cacheKey, codeKey, hashOf, readCache, writeCache };
+export {
+  cacheKey,
+  codeKey,
+  foldersUp,
+  hashOf,
+  LOCKFILES,
+  readCache,
+  writeCache,
+};

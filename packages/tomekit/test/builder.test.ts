@@ -607,6 +607,11 @@ describe("the cache in .tomekit", () => {
     const cold = await buildInNewProcess(root);
 
     await write({ ".tomekit/cache/build/posts.json": "{ not json" });
+    // Otherwise a build where nothing changed would replay without reading the cache.
+    await rm(path.join(root, ".tomekit/cache/snapshot"), {
+      force: true,
+      recursive: true,
+    });
 
     await expect(buildInNewProcess(root)).resolves.toStrictEqual({
       ...cold,

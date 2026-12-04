@@ -1,0 +1,398 @@
+import { hash } from "node:crypto";
+import type { Dirent, Stats } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import type { WatchTarget } from "./builder";
+import { foldersUp, LOCKFILES } from "./cache";
+import { isNumber, isString } from "./kind";
+import { isPlainObject } from "./value";
+
+/** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
+const FORMAT = "2";
+
+/**
+ * A path the build read, relative to the root: `[path]` when it was missing,
+ * otherwise `[path, ignore]`. A folder counts with everything under it, except
+ * dot folders and folders `ignore` matches.
+ */
+type Input =
+  | readonly [file: string]
+  | readonly [file: string, ignore: readonly string[]];
+
+/**
+ * A file the build wrote, relative to the root, then its size, mtimeMs and
+ * ctimeMs. Only the path when it was missing.
+ */
+type OutputStat =
+  | readonly [file: string]
+  | readonly [file: string, size: number, mtimeMs: number, ctimeMs: number];
+
+/** What a build replays when none of its inputs changed. */
+interface Snapshot {
+  documents: number;
+  /** Every file and folder the build read. */
+  inputs: Input[];
+  /** From `snapshotKey`. */
+  key: string;
+  outputs: OutputStat[];
+  /** When the build started, by the file system's clock. An input changed since is newer. */
+  started: number;
+  warnings: string[];
+}
+
+function isInput(value: unknown): value is Input {
+  return (
+    Array.isArray(value) &&
+    isString(value[0]) &&
+    (value.length === 1 ||
+      (value.length === 2 &&
+        Array.isArray(value[1]) &&
+        value[1].every(isString)))
+  );
+}
+
+function isOutputStat(value: unknown): value is OutputStat {
+  return (
+    Array.isArray(value) &&
+    isString(value[0]) &&
+    (value.length === 1 ||
+      (value.length === 4 &&
+        isNumber(value[1]) &&
+        isNumber(value[2]) &&
+        isNumber(value[3])))
+  );
+}
+
+function isSnapshot(value: unknown): value is Snapshot {
+  return (
+    isPlainObject(value) &&
+    "key" in value &&
+    isString(value.key) &&
+    "documents" in value &&
+    isNumber(value.documents) &&
+    "started" in value &&
+    isNumber(value.started) &&
+    "warnings" in value &&
+    Array.isArray(value.warnings) &&
+    value.warnings.every(isString) &&
+    "inputs" in value &&
+    Array.isArray(value.inputs) &&
+    value.inputs.every(isInput) &&
+    "outputs" in value &&
+    Array.isArray(value.outputs) &&
+    value.outputs.every(isOutputStat)
+  );
+}
+
+/** `undefined` for a path that is missing or can't be stat'ed, on both sides of the check, so they compare alike. */
+function statOf(file: string): Stats | undefined {
+  try {
+    return statSync(file, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
+function isUnchanged(output: OutputStat, stats: Stats | undefined): boolean {
+  if (output.length === 1 || stats === undefined) {
+    return output.length === 1 && stats === undefined;
+  }
+
+  const [, size, mtimeMs, ctimeMs] = output;
+
+  // ctime too: it changes on every write, even one that keeps the size and the mtime.
+  return (
+    stats.size === size &&
+    stats.mtimeMs === mtimeMs &&
+    stats.ctimeMs === ctimeMs
+  );
+}
+
+/**
+ * Whether a change made after `started` could have left these times. ctime
+ * too: a write always sets it to now, even one that keeps the mtime. HFS+ and
+ * FAT keep whole seconds, hence the wider window for those.
+ */
+function isChangedSince({ ctimeMs, mtimeMs }: Stats, started: number): boolean {
+  const window = ctimeMs % 1000 === 0 ? 2000 : 20;
+
+  return Math.max(ctimeMs, mtimeMs) > started - window;
+}
+
+/** Where the root is from the working folder, which is usually the root itself: the kernel resolves a shorter path faster. */
+function prefixOf(root: string): string {
+  const base = path.relative(process.cwd(), root);
+
+  return base === "" ? "" : `${base}${path.sep}`;
+}
+
+/** A path relative to the root, as an input stores it, back to one `statSync` takes. */
+function located(prefix: string, file: string): string {
+  // `path.relative` gives an absolute path across Windows drives.
+  return path.isAbsolute(file) ? file : `${prefix}${file}`;
+}
+
+/**
+ * What a snapshot depends on besides its inputs: the config file, since
+ * `--config` can name another one, the runtime's versions, and every
+ * environment variable, since Vite reads them all while it imports the
+ * config. Only a hash, so no secret lands on disk.
+ */
+function snapshotKey(root: string, configPath: string): string {
+  const env = Object.keys(process.env)
+    .toSorted()
+    .map((name) => [name, process.env[name]]);
+
+  // One string through one-shot `hash`: a third of the time of `hashOf`'s update per part.
+  return hash(
+    "sha1",
+    JSON.stringify([
+      FORMAT,
+      path.relative(root, configPath),
+      process.versions,
+      env,
+    ]),
+    "base64"
+  );
+}
+
+/**
+ * Whether nothing under `folder` changed since `started`. Like `FileWatcher`,
+ * skips dot folders, which `glob` never loads from, and folders `ignore`
+ * matches. Symlinked folders count but aren't entered, like `directory()`.
+ */
+function isTreeUnchanged(
+  { prefix, root, started }: { prefix: string; root: string; started: number },
+  folder: string,
+  ignore: readonly string[]
+): boolean {
+  let entries: Dirent[];
+
+  try {
+    entries = readdirSync(located(prefix, folder), { withFileTypes: true });
+  } catch {
+    return false;
+  }
+
+  return entries.every((entry) => {
+    const child =
+      folder === "." ? entry.name : `${folder}${path.sep}${entry.name}`;
+
+    const enters = entry.isDirectory();
+
+    if (
+      enters &&
+      (entry.name.startsWith(".") ||
+        ignore.some((pattern) =>
+          path.matchesGlob(path.join(root, child), pattern)
+        ))
+    ) {
+      return true;
+    }
+
+    const stats = statOf(located(prefix, child));
+
+    return (
+      stats !== undefined &&
+      !isChangedSince(stats, started) &&
+      (!enters || isTreeUnchanged({ prefix, root, started }, child, ignore))
+    );
+  });
+}
+
+/** The snapshot in `file` when it has `key`, nothing it read changed since it started, and what it wrote is as it left it. */
+function readSnapshot(
+  file: string,
+  { key, root }: { key: string; root: string }
+): Snapshot | undefined {
+  let parsed: unknown;
+
+  // Only a cache: anything wrong with it means building without it.
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf-8"));
+  } catch {
+    return undefined;
+  }
+
+  if (!isSnapshot(parsed) || parsed.key !== key) {
+    return undefined;
+  }
+
+  const { inputs, outputs, started } = parsed;
+  const prefix = prefixOf(root);
+
+  const unchanged =
+    outputs.every((output) =>
+      isUnchanged(output, statOf(located(prefix, output[0])))
+    ) &&
+    inputs.every(([input, ignore]) => {
+      const stats = statOf(located(prefix, input));
+
+      if (ignore === undefined || stats === undefined) {
+        return ignore === undefined && stats === undefined;
+      }
+
+      return (
+        !isChangedSince(stats, started) &&
+        (!stats.isDirectory() ||
+          isTreeUnchanged({ prefix, root, started }, input, ignore))
+      );
+    });
+
+  return unchanged ? parsed : undefined;
+}
+
+/** `file` relative to the root, as an input stores it. */
+function relativeTo(root: string, file: string): string {
+  const inRoot = `${root}${path.sep}`;
+
+  if (file === root) {
+    return ".";
+  }
+
+  return file.startsWith(inRoot)
+    ? file.slice(inRoot.length)
+    : path.relative(root, file);
+}
+
+/**
+ * Overwrites the snapshot in `file` with `marker` as a build starts, so it
+ * can't replay while the build runs, and so `writeSnapshot` can read when the
+ * build started by the file system's clock, which can run apart from this
+ * process's, eg in a container. Returns whether it was written.
+ */
+async function clearSnapshot(file: string, marker: string): Promise<boolean> {
+  try {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, marker);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes a snapshot of a finished build into `file`, which `clearSnapshot`
+ * marked as it started: the paths it read, and the stats of `outputs`, which
+ * it wrote. Paths under a folder in `watched` are left to that folder. Does
+ * nothing when another build marked the file since.
+ */
+function writeSnapshot(
+  file: string,
+  {
+    documents,
+    files,
+    key,
+    marker,
+    outputs,
+    root,
+    warnings,
+    watched,
+  }: {
+    documents: number;
+    /** Files the build read besides `watched`, tomekit's code and the lockfiles. */
+    files: readonly string[];
+    key: string;
+    marker: string;
+    outputs: readonly string[];
+    root: string;
+    warnings: readonly string[];
+    watched: readonly WatchTarget[];
+  }
+): void {
+  const prefix = prefixOf(root);
+  const started = statOf(file)?.mtimeMs;
+
+  if (started === undefined || readFileSync(file, "utf-8") !== marker) {
+    return;
+  }
+
+  const inputs: Input[] = [];
+  const seen = new Set<string>();
+  const folders: string[] = [];
+
+  function add(input: string, ignore: readonly string[]) {
+    const relative = relativeTo(root, input);
+
+    if (seen.has(relative)) {
+      return;
+    }
+
+    seen.add(relative);
+    const stats = statOf(located(prefix, relative));
+    inputs.push(stats === undefined ? [relative] : [relative, ignore]);
+
+    // Only a folder that skips nothing holds every file under it.
+    if (stats?.isDirectory() === true && ignore.length === 0) {
+      folders.push(`${relative}${path.sep}`);
+    }
+  }
+
+  // tomekit's code with every module next to it, like `codeKey`.
+  add(import.meta.dirname, []);
+
+  // Up to the closest folder with a lockfile, the one `codeKey` reads.
+  for (const folder of foldersUp(root)) {
+    const before = inputs.length;
+
+    for (const name of LOCKFILES) {
+      add(path.join(folder, name), []);
+    }
+
+    if (inputs.slice(before).some((input) => input.length === 2)) {
+      break;
+    }
+  }
+
+  for (const target of watched) {
+    add(target.path, target.ignore);
+  }
+
+  for (const input of files) {
+    const relative = relativeTo(root, input);
+
+    // Eg a module that is a content file, which saves a stat per module.
+    const covered = folders.some(
+      (folder) =>
+        relative.startsWith(folder) &&
+        !relative
+          .slice(folder.length)
+          .split(path.sep)
+          .some((segment) => segment.startsWith("."))
+    );
+
+    if (!covered) {
+      add(input, []);
+    }
+  }
+
+  const snapshot: Snapshot = {
+    documents,
+    inputs,
+    key,
+    outputs: outputs.map((output): OutputStat => {
+      const relative = relativeTo(root, output);
+      const stats = statOf(output);
+
+      return stats === undefined
+        ? [relative]
+        : [relative, stats.size, stats.mtimeMs, stats.ctimeMs];
+    }),
+    started,
+    warnings: [...warnings],
+  };
+
+  // In place: a build that reads it half written can't parse it, so builds in full.
+  writeFileSync(file, JSON.stringify(snapshot));
+}
+
+export {
+  clearSnapshot,
+  readSnapshot,
+  type Snapshot,
+  snapshotKey,
+  writeSnapshot,
+};
