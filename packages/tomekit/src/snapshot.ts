@@ -270,12 +270,15 @@ async function clearSnapshot(file: string, marker: string): Promise<boolean> {
 
 /** What a build read, for `writeSnapshot`; paths under a `watched` folder are left to that folder. Throws when a change to one might not show. */
 async function snapshotInputs({
+  documentFiles,
   files,
   imports,
   root,
   watched,
 }: {
-  /** Files the build read besides `watched`, tomekit's code and the lockfiles. */
+  /** Each document's file, relative to the root as `directory()` gives it, so already normalized. */
+  documentFiles: readonly string[];
+  /** Other files the build read besides `watched`, tomekit's code and the lockfiles. */
   files: readonly string[];
   /** What the config imports, from `runnerImport`. */
   imports: readonly string[];
@@ -304,6 +307,14 @@ async function snapshotInputs({
     if (input !== root && !input.startsWith(inRoot)) {
       throw new Error(`outside the root: ${input}`);
     }
+  }
+
+  const outside = documentFiles.find(
+    (file) => path.isAbsolute(file) || file.startsWith(`..${path.sep}`)
+  );
+
+  if (outside !== undefined) {
+    throw new Error(`outside the root: ${outside}`);
   }
 
   function statInput(relative: string): Stats | undefined {
@@ -383,14 +394,22 @@ async function snapshotInputs({
     addParents(target.path);
   }
 
-  for (const input of files) {
-    const relative = relativeTo(root, input);
-
-    // Eg a module that is a content file, which saves a stat per module.
+  // Eg every content file and a module that is one, which saves a stat per file.
+  function addUnlisted(relative: string, input?: string) {
     if (!folders.some((folder) => relative.startsWith(folder))) {
-      add(input);
-      addParents(input);
+      const absolute = input ?? path.join(root, relative);
+
+      add(absolute, relative);
+      addParents(absolute);
     }
+  }
+
+  for (const input of files) {
+    addUnlisted(relativeTo(root, input), input);
+  }
+
+  for (const file of documentFiles) {
+    addUnlisted(file);
   }
 
   for (const input of await Promise.all(listed)) {

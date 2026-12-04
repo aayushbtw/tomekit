@@ -9,7 +9,7 @@ import { cacheKey, codeKey, readCache, writeCache } from "./cache";
 import { loadCollection } from "./collection";
 import type { CollectionResult, EntryCache, WatchGroup } from "./collection";
 import { configIssues } from "./config";
-import { hasStableEntries } from "./directory";
+import { isReplayable } from "./directory";
 import {
   ConfigLoadError,
   InvalidConfigError,
@@ -416,6 +416,9 @@ class ContentBuilder {
 
     // Started here, so its folders are listed while the module is generated and written.
     const inputs = this.#snapshotInputs(snapshot, config, {
+      documentFiles: loaded.flatMap(({ documents }) =>
+        documents.flatMap(({ file }) => (file === undefined ? [] : [file]))
+      ),
       errors,
       hasLockfile: key !== undefined,
       modules,
@@ -517,10 +520,13 @@ class ContentBuilder {
     snapshot: SnapshotStart | undefined,
     config: Config,
     {
+      documentFiles,
       errors,
       hasLockfile,
       modules,
     }: {
+      /** Each loaded document's file, relative to the root. */
+      documentFiles: readonly string[];
       errors: readonly ContentError[];
       /** Without one, a package upgrade would go unnoticed. */
       hasLockfile: boolean;
@@ -529,13 +535,13 @@ class ContentBuilder {
   ): Promise<Input[] | undefined> {
     const { configPath, root } = this.#options;
 
-    // Errors are reported again by the next build. Any other loader must run on every build.
+    // Errors are reported again by the next build. Any other loader, or a `directory()` whose patterns leave its folder, must run on every build.
     const replayable =
       snapshot !== undefined &&
       hasLockfile &&
       errors.length === 0 &&
       Object.values(config.collections).every((collection) =>
-        hasStableEntries(collection.loader.load)
+        isReplayable(collection.loader.load)
       );
 
     if (!replayable) {
@@ -545,6 +551,7 @@ class ContentBuilder {
     // Only a cache: a snapshot that isn't saved means the next build runs in full.
     try {
       return await snapshotInputs({
+        documentFiles,
         files: [
           path.join(root, "tsconfig.json"),
           ...packageFiles(configPath, root),

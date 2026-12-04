@@ -1,4 +1,4 @@
-import { readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -296,6 +296,45 @@ describe("the snapshot in .tomekit", () => {
     await rm(path.join(root, ".tomekit"), { recursive: true });
 
     await expect(build(root)).resolves.toMatchObject({ code: rebuilt.code });
+  });
+
+  it("rebuilds after editing a file an absolute pattern loads", async () => {
+    const { root, write } = await createSnapshotProject({
+      "shared/note.md": "---\ntitle: Old\n---\n",
+    });
+
+    await write({
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        `"content/posts", { files: ${JSON.stringify(path.join(root, "shared/*.md"))} }`
+      ),
+    });
+    await wait(50);
+    await build(root);
+
+    await write({ "shared/note.md": "---\ntitle: New\n---\n" });
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"New!"');
+  });
+
+  it("rebuilds after adding a folder a pattern with `..` goes through", async () => {
+    const { root } = await createSnapshotProject({
+      "content/secret/note.md": "---\ntitle: Secret\n---\n",
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        `"content/posts", { files: "*/../../secret/*.md" }`
+      ),
+    });
+
+    await build(root);
+
+    await mkdir(path.join(root, "content/posts/nested"));
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"Secret!"');
   });
 
   it("never replays a build with content outside the root", async () => {

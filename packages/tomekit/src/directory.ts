@@ -22,6 +22,16 @@ function hasStableEntries(load: Loader["load"]): boolean {
   return STABLE_ENTRIES in load;
 }
 
+/** Marks a `load` that reads only files under the folders it watches, so a snapshot of its build can replay. */
+const REPLAYABLE = Symbol.for("tomekit.replayable");
+
+function isReplayable(load: Loader["load"]): boolean {
+  return REPLAYABLE in load;
+}
+
+/** `..`, or an absolute path at the start of the pattern or of a brace or extglob alternative, which `glob` reads outside the folder while `watch` joins it onto the folder. */
+const LEAVES_FOLDER = /\.\.|(?:^!?|[{,(|])(?:[/\\]|[a-z]:)/iu;
+
 /**
  * A glob pattern. Suggests common ones and accepts any string.
  *
@@ -437,7 +447,17 @@ function directory(
   // On `load`, not the loader, so a wrapper that replaces `load` drops it; not enumerable, so copying `load`'s properties drops it too.
   Object.defineProperty(loader.load, STABLE_ENTRIES, { value: true });
 
+  if (!patterns.some((pattern) => LEAVES_FOLDER.test(pattern))) {
+    Object.defineProperty(loader.load, REPLAYABLE, { value: true });
+  }
+
   return loader;
 }
 
-export { directory, type DirectoryOptions, type Glob, hasStableEntries };
+export {
+  directory,
+  type DirectoryOptions,
+  type Glob,
+  hasStableEntries,
+  isReplayable,
+};
