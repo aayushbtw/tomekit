@@ -10,16 +10,17 @@ import { isNumber, isString } from "./kind";
 import { isPlainObject } from "./value";
 
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
-const FORMAT = "2";
+const FORMAT = "3";
 
 /**
  * A path the build read, relative to the root: `[path]` when it was missing,
- * otherwise `[path, ignore]`. A folder counts with everything under it, except
- * dot folders and folders `ignore` matches.
+ * otherwise `[path, entries]`. A folder counts with everything under it, except
+ * dot folders and folders its `ignore` matches, listed in `entries` relative to
+ * it. A folder that didn't change since the build started still lists them.
  */
 type Input =
   | readonly [file: string]
-  | readonly [file: string, ignore: readonly string[]];
+  | readonly [file: string, entries: readonly string[]];
 
 /**
  * A file the build wrote, relative to the root, then its size, mtimeMs and
@@ -159,46 +160,36 @@ function snapshotKey(root: string, configPath: string): string {
 }
 
 /**
- * Whether nothing under `folder` changed since `started`. Like `FileWatcher`,
- * skips dot folders, which `glob` never loads from, and folders `ignore`
- * matches. Symlinked folders count but aren't entered, like `directory()`.
+ * Everything under `folder`, relative to it. Like `FileWatcher`, skips dot
+ * folders, which `glob` never loads from, and folders `ignore` matches.
+ * Symlinked folders count but aren't entered, like `directory()`.
  */
-function isTreeUnchanged(
-  { prefix, root, started }: { prefix: string; root: string; started: number },
+function entriesOf(
   folder: string,
-  ignore: readonly string[]
-): boolean {
-  let entries: Dirent[];
+  ignore: readonly string[],
+  under = ""
+): string[] {
+  const entries = readdirSync(path.join(folder, under), {
+    withFileTypes: true,
+  });
 
-  try {
-    entries = readdirSync(located(prefix, folder), { withFileTypes: true });
-  } catch {
-    return false;
-  }
+  return entries.flatMap((entry: Dirent) => {
+    const child = `${under}${entry.name}`;
 
-  return entries.every((entry) => {
-    const child =
-      folder === "." ? entry.name : `${folder}${path.sep}${entry.name}`;
-
-    const enters = entry.isDirectory();
-
-    if (
-      enters &&
-      (entry.name.startsWith(".") ||
-        ignore.some((pattern) =>
-          path.matchesGlob(path.join(root, child), pattern)
-        ))
-    ) {
-      return true;
+    if (!entry.isDirectory()) {
+      return [child];
     }
 
-    const stats = statOf(located(prefix, child));
+    if (
+      entry.name.startsWith(".") ||
+      ignore.some((pattern) =>
+        path.matchesGlob(path.join(folder, child), pattern)
+      )
+    ) {
+      return [];
+    }
 
-    return (
-      stats !== undefined &&
-      !isChangedSince(stats, started) &&
-      (!enters || isTreeUnchanged({ prefix, root, started }, child, ignore))
-    );
+    return [child, ...entriesOf(folder, ignore, `${child}${path.sep}`)];
   });
 }
 
@@ -227,17 +218,26 @@ function readSnapshot(
     outputs.every((output) =>
       isUnchanged(output, statOf(located(prefix, output[0])))
     ) &&
-    inputs.every(([input, ignore]) => {
-      const stats = statOf(located(prefix, input));
+    inputs.every(([input, entries]) => {
+      const at = located(prefix, input);
+      const stats = statOf(at);
 
-      if (ignore === undefined || stats === undefined) {
-        return ignore === undefined && stats === undefined;
+      if (entries === undefined || stats === undefined) {
+        return entries === undefined && stats === undefined;
       }
+
+      // A folder older than the build has the entries it had then, since adding, removing or renaming one changes its times.
+      const inFolder = `${at}${path.sep}`;
 
       return (
         !isChangedSince(stats, started) &&
-        (!stats.isDirectory() ||
-          isTreeUnchanged({ prefix, root, started }, input, ignore))
+        entries.every((entry) => {
+          const entryStats = statOf(`${inFolder}${entry}`);
+
+          return (
+            entryStats !== undefined && !isChangedSince(entryStats, started)
+          );
+        })
       );
     });
 
@@ -323,10 +323,20 @@ function writeSnapshot(
 
     seen.add(relative);
     const stats = statOf(located(prefix, relative));
-    inputs.push(stats === undefined ? [relative] : [relative, ignore]);
+
+    if (stats === undefined) {
+      inputs.push([relative]);
+
+      return;
+    }
+
+    inputs.push([
+      relative,
+      stats.isDirectory() ? entriesOf(input, ignore) : [],
+    ]);
 
     // Only a folder that skips nothing holds every file under it.
-    if (stats?.isDirectory() === true && ignore.length === 0) {
+    if (stats.isDirectory() && ignore.length === 0) {
       folders.push(`${relative}${path.sep}`);
     }
   }

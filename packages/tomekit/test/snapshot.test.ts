@@ -144,6 +144,20 @@ describe("the snapshot in .tomekit", () => {
     expect(rebuilt.code).toMatch(/"Hallo!"|"Later!"/u);
   });
 
+  it("rebuilds after adding a content file to a nested folder", async () => {
+    const { root, write } = await createSnapshotProject({
+      "content/posts/2026/old.md": "---\ntitle: Old\n---\n",
+    });
+
+    await record(root);
+
+    await write({ "content/posts/2026/later.md": "---\ntitle: Later\n---\n" });
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"Later!"');
+  });
+
   it("rebuilds after deleting a content file", async () => {
     const { root } = await createSnapshotProject();
     await record(root);
