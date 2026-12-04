@@ -1,6 +1,12 @@
 import { hash } from "node:crypto";
 import type { Dirent, Stats } from "node:fs";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -81,6 +87,15 @@ function isSnapshot(value: unknown): value is Snapshot {
 function statOf(file: string): Stats | undefined {
   try {
     return statSync(file, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
+/** `statOf` for the path itself, so a symlink shows as one. */
+function lstatOf(file: string): Stats | undefined {
+  try {
+    return lstatSync(file, { throwIfNoEntry: false });
   } catch {
     return undefined;
   }
@@ -205,7 +220,11 @@ function readSnapshot(
     ) &&
     inputs.every(([input, entries]) => {
       const at = located(prefix, input);
-      const stats = statOf(at);
+      const stats = lstatOf(at);
+
+      if (stats?.isSymbolicLink() === true) {
+        return false;
+      }
 
       if (entries === undefined || stats === undefined) {
         return entries === undefined && stats === undefined;
@@ -287,6 +306,18 @@ function writeSnapshot(
   const inputs: Input[] = [];
   const seen = new Set<string>();
   const folders: string[] = [];
+  const inRoot = `${root}${path.sep}`;
+
+  function statInput(relative: string): Stats | undefined {
+    const stats = lstatOf(located(prefix, relative));
+
+    // `statSync` follows it, so a retargeted link would look unchanged.
+    if (stats?.isSymbolicLink() === true) {
+      throw new Error(`symlinked input: ${relative}`);
+    }
+
+    return stats;
+  }
 
   function add(input: string, ignore: readonly string[]) {
     const relative = relativeTo(root, input);
@@ -296,7 +327,7 @@ function writeSnapshot(
     }
 
     seen.add(relative);
-    const stats = statOf(located(prefix, relative));
+    const stats = statInput(relative);
 
     if (stats === undefined) {
       inputs.push([relative]);
@@ -333,6 +364,26 @@ function writeSnapshot(
 
   for (const target of watched) {
     add(target.path, target.ignore);
+  }
+
+  /** Only its own times, which replacing the folder in it changes. */
+  function addParents(child: string) {
+    const parent = path.dirname(child);
+    const relative = relativeTo(root, parent);
+
+    if (!parent.startsWith(inRoot) || seen.has(relative)) {
+      return;
+    }
+
+    seen.add(relative);
+    inputs.push(
+      statInput(relative) === undefined ? [relative] : [relative, []]
+    );
+    addParents(parent);
+  }
+
+  for (const target of watched) {
+    addParents(target.path);
   }
 
   for (const input of files) {

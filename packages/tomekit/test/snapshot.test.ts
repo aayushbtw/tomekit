@@ -171,6 +171,45 @@ describe("the snapshot in .tomekit", () => {
     await expect(build(root)).resolves.toMatchObject({ imported: true });
   });
 
+  it("rebuilds after a symlinked content folder is retargeted", async () => {
+    const { root } = await createSnapshotProject({
+      "a/hello.md": "---\ntitle: A\n---\n",
+      "b/hello.md": "---\ntitle: B\n---\n",
+    });
+    const posts = path.join(root, "content/posts");
+
+    await rm(posts, { recursive: true });
+    await symlink(path.join(root, "a"), posts);
+    await wait(50);
+    await build(root);
+    await build(root);
+
+    await rm(posts);
+    await symlink(path.join(root, "b"), posts);
+
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"B!"');
+  });
+
+  it("rebuilds after a content folder is replaced by a symlink to older files", async () => {
+    const { root } = await createSnapshotProject({
+      "elsewhere/hello.md": "---\ntitle: Elsewhere\n---\n",
+      "elsewhere/world.md": "---\ntitle: World\n---\n",
+    });
+    const posts = path.join(root, "content/posts");
+    await record(root);
+
+    await rm(posts, { recursive: true });
+    await symlink(path.join(root, "elsewhere"), posts);
+
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"Elsewhere!"');
+  });
+
   it("rebuilds after deleting a content file", async () => {
     const { root } = await createSnapshotProject();
     await record(root);
