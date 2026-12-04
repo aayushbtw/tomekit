@@ -7,8 +7,6 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { ContentBuilder } from "../src/builder";
 import { createProject, SOURCE } from "./project";
 
-// Counts its imports on `globalThis`, which the config shares with the test.
-// Rewrites hello.md while the build runs when `globalThis.tomekitRewrite` is set.
 const config = `
 import { writeFileSync } from "node:fs";
 import { z } from "zod";

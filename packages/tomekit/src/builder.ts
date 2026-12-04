@@ -40,7 +40,6 @@ const MODULES_ID = "tomekit/content-modules";
 /** The folder, relative to the root, that holds `content.js` and `content.d.ts`. */
 const OUTPUT = ".tomekit";
 
-/** What every build writes to `OUTPUT`. */
 const OUTPUTS = [
   "content.d.ts",
   "content.js",
@@ -63,9 +62,7 @@ interface Build {
 
 /** The snapshot a build records once it's done, when its builder doesn't rebuild. */
 interface SnapshotStart {
-  /** From `clearSnapshot`, called as the build started. */
   cleared: Promise<boolean>;
-  /** From `snapshotKey`. */
   key: string;
   marker: string;
 }
@@ -268,11 +265,9 @@ class ContentBuilder {
     return config;
   }
 
-  /** The last build when nothing changed since it, otherwise a new one. */
   async #replayOrRun(): Promise<Build> {
     const { configPath, rebuilds, root } = this.#options;
     const profile = this.#profiling ? new Profile() : undefined;
-    // A builder that rebuilds keeps its config and results in memory instead.
     const key = rebuilds ? undefined : snapshotKey(root, configPath);
     const replayed = key === undefined ? undefined : this.#replay(key);
     let snapshot: SnapshotStart | undefined;
@@ -463,7 +458,7 @@ class ContentBuilder {
         config,
         documents,
         errors,
-        key,
+        hasLockfile: key !== undefined,
         modules,
         warnings,
       });
@@ -475,7 +470,6 @@ class ContentBuilder {
     return { code, errors, profile, typesWritten, warnings };
   }
 
-  /** The last build, when its snapshot holds `key` and nothing it read or wrote changed since. */
   #replay(key: string): { build: Build; documents: number } | undefined {
     const { root } = this.#options;
     const snapshot = readSnapshot(this.#snapshotFile(), { key, root });
@@ -505,22 +499,21 @@ class ContentBuilder {
     };
   }
 
-  /** Writes the build's snapshot, unless it can't be replayed, in which case the cleared file stays. */
   async #saveSnapshot(
     snapshot: SnapshotStart,
     {
       config,
       documents,
       errors,
-      key,
+      hasLockfile,
       modules,
       warnings,
     }: {
       config: Config;
       documents: number;
       errors: readonly ContentError[];
-      /** The cache key, `undefined` without a lockfile, since a package upgrade would then go unnoticed. */
-      key: string | undefined;
+      /** Without one, a package upgrade would go unnoticed. */
+      hasLockfile: boolean;
       modules: readonly string[];
       warnings: readonly string[];
     }
@@ -529,7 +522,7 @@ class ContentBuilder {
 
     // Errors are reported again by the next build. Any other loader must run on every build.
     const replayable =
-      key !== undefined &&
+      hasLockfile &&
       errors.length === 0 &&
       Object.values(config.collections).every((collection) =>
         hasStableEntries(collection.loader.load)

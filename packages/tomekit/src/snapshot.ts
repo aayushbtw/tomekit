@@ -12,20 +12,12 @@ import { isPlainObject } from "./value";
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
 const FORMAT = "3";
 
-/**
- * A path the build read, relative to the root: `[path]` when it was missing,
- * otherwise `[path, entries]`. A folder counts with everything under it, except
- * dot folders and folders its `ignore` matches, listed in `entries` relative to
- * it. A folder that didn't change since the build started still lists them.
- */
+/** A path the build read, relative to the root: only the path when it was missing; a folder's `entries` are everything under it, relative to it. */
 type Input =
   | readonly [file: string]
   | readonly [file: string, entries: readonly string[]];
 
-/**
- * A file the build wrote, relative to the root, then its size, mtimeMs and
- * ctimeMs. Only the path when it was missing.
- */
+/** A file the build wrote, relative to the root: only the path when it was missing. */
 type OutputStat =
   | readonly [file: string]
   | readonly [file: string, size: number, mtimeMs: number, ctimeMs: number];
@@ -33,12 +25,10 @@ type OutputStat =
 /** What a build replays when none of its inputs changed. */
 interface Snapshot {
   documents: number;
-  /** Every file and folder the build read. */
   inputs: Input[];
-  /** From `snapshotKey`. */
   key: string;
   outputs: OutputStat[];
-  /** When the build started, by the file system's clock. An input changed since is newer. */
+  /** When the build started, by the file system's clock. */
   started: number;
   warnings: string[];
 }
@@ -111,11 +101,7 @@ function isUnchanged(output: OutputStat, stats: Stats | undefined): boolean {
   );
 }
 
-/**
- * Whether a change made after `started` could have left these times. ctime
- * too: a write always sets it to now, even one that keeps the mtime. HFS+ and
- * FAT keep whole seconds, hence the wider window for those.
- */
+/** HFS+ and FAT keep whole seconds, hence the wider window. */
 function isChangedSince({ ctimeMs, mtimeMs }: Stats, started: number): boolean {
   const window = ctimeMs % 1000 === 0 ? 2000 : 20;
 
@@ -129,18 +115,12 @@ function prefixOf(root: string): string {
   return base === "" ? "" : `${base}${path.sep}`;
 }
 
-/** A path relative to the root, as an input stores it, back to one `statSync` takes. */
 function located(prefix: string, file: string): string {
   // `path.relative` gives an absolute path across Windows drives.
   return path.isAbsolute(file) ? file : `${prefix}${file}`;
 }
 
-/**
- * What a snapshot depends on besides its inputs: the config file, since
- * `--config` can name another one, the runtime's versions, and every
- * environment variable, since Vite reads them all while it imports the
- * config. Only a hash, so no secret lands on disk.
- */
+/** Every environment variable counts, since Vite reads them all while it imports the config; hashed so no secret lands on disk. */
 function snapshotKey(root: string, configPath: string): string {
   const env = Object.keys(process.env)
     .toSorted()
@@ -159,11 +139,7 @@ function snapshotKey(root: string, configPath: string): string {
   );
 }
 
-/**
- * Everything under `folder`, relative to it. Like `FileWatcher`, skips dot
- * folders, which `glob` never loads from, and folders `ignore` matches.
- * Symlinked folders count but aren't entered, like `directory()`.
- */
+/** Skips dot folders and `ignore`d folders like `FileWatcher`, and lists symlinked folders without entering them, like `directory()`. */
 function entriesOf(
   folder: string,
   ignore: readonly string[],
@@ -244,7 +220,6 @@ function readSnapshot(
   return unchanged ? parsed : undefined;
 }
 
-/** `file` relative to the root, as an input stores it. */
 function relativeTo(root: string, file: string): string {
   const inRoot = `${root}${path.sep}`;
 
@@ -257,12 +232,7 @@ function relativeTo(root: string, file: string): string {
     : path.relative(root, file);
 }
 
-/**
- * Overwrites the snapshot in `file` with `marker` as a build starts, so it
- * can't replay while the build runs, and so `writeSnapshot` can read when the
- * build started by the file system's clock, which can run apart from this
- * process's, eg in a container. Returns whether it was written.
- */
+/** Marks `file` as a build starts, so it can't replay mid-build and its mtime is the start by the file system's clock, which can differ from this process's. */
 async function clearSnapshot(file: string, marker: string): Promise<boolean> {
   try {
     await mkdir(path.dirname(file), { recursive: true });
@@ -274,12 +244,7 @@ async function clearSnapshot(file: string, marker: string): Promise<boolean> {
   }
 }
 
-/**
- * Writes a snapshot of a finished build into `file`, which `clearSnapshot`
- * marked as it started: the paths it read, and the stats of `outputs`, which
- * it wrote. Paths under a folder in `watched` are left to that folder. Does
- * nothing when another build marked the file since.
- */
+/** Does nothing when another build marked `file` since; paths under a `watched` folder are left to that folder. */
 function writeSnapshot(
   file: string,
   {
