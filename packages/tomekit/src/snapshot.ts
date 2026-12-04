@@ -371,7 +371,13 @@ function writeSnapshot(
     const parent = path.dirname(child);
     const relative = relativeTo(root, parent);
 
-    if (!parent.startsWith(inRoot) || seen.has(relative)) {
+    // The root and the folders above it change on every build, eg when Vite empties `dist`.
+    if (
+      parent === root ||
+      inRoot.startsWith(`${parent}${path.sep}`) ||
+      parent === path.dirname(parent) ||
+      seen.has(relative)
+    ) {
       return;
     }
 
@@ -401,6 +407,7 @@ function writeSnapshot(
 
     if (!covered) {
       add(input, []);
+      addParents(input);
     }
   }
 

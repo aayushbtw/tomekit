@@ -210,6 +210,32 @@ describe("the snapshot in .tomekit", () => {
     expect(rebuilt.code).toContain('"Elsewhere!"');
   });
 
+  it("rebuilds after a content folder outside the root is replaced by a symlink to older files", async () => {
+    const shared = await createProject({
+      "current/posts/hello.md": "---\ntitle: Current\n---\n",
+      "older/posts/hello.md": "---\ntitle: Older\n---\n",
+    });
+    const { root, write } = await createSnapshotProject();
+    const current = path.join(shared.root, "current");
+
+    await write({
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        JSON.stringify(path.relative(root, path.join(current, "posts")))
+      ),
+    });
+    await wait(50);
+    await record(root);
+
+    await rm(current, { recursive: true });
+    await symlink(path.join(shared.root, "older"), current);
+
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"Older!"');
+  });
+
   it("rebuilds after deleting a content file", async () => {
     const { root } = await createSnapshotProject();
     await record(root);
