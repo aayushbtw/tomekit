@@ -551,17 +551,8 @@ class ContentBuilder {
     }
   }
 
-  /** Dev and builds keep separate files, like the cache. */
   #snapshotFile(): string {
-    const { dev, root } = this.#options;
-
-    return path.join(
-      root,
-      OUTPUT,
-      "cache",
-      "snapshot",
-      `${dev ? "dev" : "build"}.json`
-    );
+    return path.join(this.#options.root, OUTPUT, "cache", "snapshot.json");
   }
 
   /** `cacheKey` for the imported config, computed once per config. */

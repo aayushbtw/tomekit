@@ -608,7 +608,7 @@ describe("the cache in .tomekit", () => {
 
     await write({ ".tomekit/cache/build/posts.json": "{ not json" });
     // Otherwise a build where nothing changed would replay without reading the cache.
-    await rm(path.join(root, ".tomekit/cache/snapshot"), {
+    await rm(path.join(root, ".tomekit/cache/snapshot.json"), {
       force: true,
       recursive: true,
     });

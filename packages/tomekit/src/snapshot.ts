@@ -139,7 +139,7 @@ function snapshotKey(root: string, configPath: string): string {
   );
 }
 
-/** Skips dot folders and `ignore`d folders like `FileWatcher`, and lists symlinked folders without entering them, like `directory()`. */
+/** Skips dot folders and `ignore`d folders like `FileWatcher`. Throws on a symlinked folder, since `fs.glob` enters one on Windows and older Node, which this can't follow. */
 function entriesOf(
   folder: string,
   ignore: readonly string[],
@@ -151,6 +151,15 @@ function entriesOf(
 
   return entries.flatMap((entry: Dirent) => {
     const child = `${under}${entry.name}`;
+
+    if (
+      entry.isSymbolicLink() &&
+      statSync(path.join(folder, child), {
+        throwIfNoEntry: false,
+      })?.isDirectory() === true
+    ) {
+      throw new Error(`symlinked folder: ${child}`);
+    }
 
     if (!entry.isDirectory()) {
       return [child];

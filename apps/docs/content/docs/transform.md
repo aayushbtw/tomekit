@@ -92,6 +92,6 @@ So `transform` must depend only on its arguments and the code it imports. Read a
 - `tsconfig.json` and the files in `.tomekit`
 - environment variables
 
-So code at the top level of your config, eg a `console.log`, doesn't run on such a build. A build with errors runs in full every time, so its errors show again, and so does a build with a loader other than `directory()`, since your loader must run on every build. The dev server and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
+So code at the top level of your config, eg a `console.log`, doesn't run on such a build. A build with errors runs in full every time, so its errors show again, and so does a build with a loader other than `directory()`, since your loader must run on every build. Files your config, a schema or a transform reads without importing them, eg a `.env` file loaded by `dotenv` or a YAML list of authors, aren't part of it, so editing one replays the old build. Read such a file in a [loader](/collections#your-own-loader) instead, which turns this off. The dev server and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
 
 tomekit can't see changes to a package linked from your workspace, since the lockfile stays the same. After editing one that your config imports, eg for a schema or a transform, delete `.tomekit/cache`. Deleting `.tomekit` is always safe: the next build writes it again.

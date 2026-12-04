@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -154,6 +154,21 @@ describe("the snapshot in .tomekit", () => {
 
     expect(rebuilt.imported).toBeTruthy();
     expect(rebuilt.code).toContain('"Later!"');
+  });
+
+  it("never replays a build with a symlinked content folder", async () => {
+    const { root } = await createSnapshotProject({
+      "elsewhere/linked.md": "---\ntitle: Linked\n---\n",
+    });
+
+    await symlink(
+      path.join(root, "elsewhere"),
+      path.join(root, "content/posts/linked")
+    );
+    await wait(50);
+    await build(root);
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
   });
 
   it("rebuilds after deleting a content file", async () => {
