@@ -10,10 +10,7 @@ import { isNumber, isString } from "./kind";
 import { isPlainObject } from "./value";
 
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
-const FORMAT = "4";
-
-/** A pattern part that can match a dot folder, eg `.drafts`, `{.drafts,x}` or `[.]drafts`. */
-const DOT_SEGMENT = /(?:^|[/\\{,[])\./u;
+const FORMAT = "5";
 
 /** A path the build read, relative to the root: only the path when it was missing; a folder's `entries` are everything under it, relative to it. */
 type Input =
@@ -151,12 +148,8 @@ function snapshotKey(root: string, configPath: string): string {
   );
 }
 
-/** Skips dot folders and `ignore`d folders like `FileWatcher`. Throws on a symlink: `statSync` follows it, so a retargeted link, or one through a retargeted folder, would look unchanged. */
-async function entriesOf(
-  folder: string,
-  ignore: readonly string[],
-  under = ""
-): Promise<string[]> {
+/** Every entry, dot folders and excluded ones too, since no pattern check can tell what a glob loads. Throws on a symlink: `statSync` follows it, so a retargeted link, or one through a retargeted folder, would look unchanged. */
+async function entriesOf(folder: string, under = ""): Promise<string[]> {
   const entries = await readdir(`${folder}${path.sep}${under}`, {
     withFileTypes: true,
   });
@@ -172,20 +165,10 @@ async function entriesOf(
   for (const entry of entries) {
     const child = `${under}${entry.name}`;
 
-    if (
-      entry.isDirectory() &&
-      (entry.name.startsWith(".") ||
-        ignore.some((pattern) =>
-          path.matchesGlob(`${folder}${path.sep}${child}`, pattern)
-        ))
-    ) {
-      continue;
-    }
-
     children.push(child);
 
     if (entry.isDirectory()) {
-      nested.push(entriesOf(folder, ignore, `${child}${path.sep}`));
+      nested.push(entriesOf(folder, `${child}${path.sep}`));
     }
   }
 
@@ -197,11 +180,10 @@ async function entriesOf(
 /** `entriesOf` as an input, or `undefined` instead of rejecting, since a caller that throws before awaiting it would leave it unhandled. */
 async function listInput(
   relative: string,
-  folder: string,
-  ignore: readonly string[]
+  folder: string
 ): Promise<Input | undefined> {
   try {
-    return [relative, await entriesOf(folder, ignore)];
+    return [relative, await entriesOf(folder)];
   } catch {
     return undefined;
   }
@@ -290,7 +272,6 @@ async function clearSnapshot(file: string, marker: string): Promise<boolean> {
 async function snapshotInputs({
   files,
   imports,
-  patterns,
   root,
   watched,
 }: {
@@ -298,8 +279,6 @@ async function snapshotInputs({
   files: readonly string[];
   /** What the config imports, from `runnerImport`. */
   imports: readonly string[];
-  /** Every `watch` include pattern, absolute. */
-  patterns: readonly string[];
   root: string;
   watched: readonly WatchTarget[];
 }): Promise<Input[]> {
@@ -315,11 +294,6 @@ async function snapshotInputs({
   // A local import resolves through links, `package.json` fields and files that don't exist yet, which its path can't show. Packages are left to the lockfile.
   if (imports.some((input) => !input.startsWith(inCode))) {
     throw new Error("the config imports a local file");
-  }
-
-  // `entriesOf` skips dot folders, which a pattern can still match.
-  if (patterns.some((pattern) => DOT_SEGMENT.test(relativeTo(root, pattern)))) {
-    throw new Error("a pattern names a dot folder");
   }
 
   // tomekit's own modules are left to `code`, which holds every one.
@@ -343,11 +317,7 @@ async function snapshotInputs({
     return stats;
   }
 
-  function add(
-    input: string,
-    ignore: readonly string[],
-    relative = relativeTo(root, input)
-  ) {
+  function add(input: string, relative = relativeTo(root, input)) {
     if (seen.has(relative)) {
       return;
     }
@@ -362,19 +332,15 @@ async function snapshotInputs({
     }
 
     if (stats.isDirectory()) {
-      listed.push(listInput(relative, input, ignore));
+      listed.push(listInput(relative, input));
+      folders.push(`${relative}${path.sep}`);
     } else {
       inputs.push([relative, []]);
-    }
-
-    // Only a folder that skips nothing holds every file under it.
-    if (stats.isDirectory() && ignore.length === 0) {
-      folders.push(`${relative}${path.sep}`);
     }
   }
 
   // tomekit's code with every module next to it, like `codeKey`.
-  add(code, []);
+  add(code);
 
   // Up to the closest folder with a lockfile, the one `codeKey` reads.
   for (const folder of foldersUp(root)) {
@@ -384,7 +350,7 @@ async function snapshotInputs({
       folder === root ? "" : `${relativeTo(root, folder)}${path.sep}`;
 
     for (const name of LOCKFILES) {
-      add(path.join(folder, name), [], `${base}${name}`);
+      add(path.join(folder, name), `${base}${name}`);
     }
 
     if (inputs.slice(before).some((input) => input.length === 2)) {
@@ -393,7 +359,7 @@ async function snapshotInputs({
   }
 
   for (const target of targets) {
-    add(target.path, target.ignore);
+    add(target.path);
   }
 
   /** Only its own times, which replacing the folder in it changes. */
@@ -421,17 +387,8 @@ async function snapshotInputs({
     const relative = relativeTo(root, input);
 
     // Eg a module that is a content file, which saves a stat per module.
-    const covered = folders.some(
-      (folder) =>
-        relative.startsWith(folder) &&
-        !relative
-          .slice(folder.length)
-          .split(path.sep)
-          .some((segment) => segment.startsWith("."))
-    );
-
-    if (!covered) {
-      add(input, []);
+    if (!folders.some((folder) => relative.startsWith(folder))) {
+      add(input);
       addParents(input);
     }
   }

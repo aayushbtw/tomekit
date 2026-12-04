@@ -86,7 +86,8 @@ interface BuilderOptions {
   root: string;
 }
 
-const GLOB_CHARACTER = /[*?[{]/u;
+/** `(` for extglobs, eg `@(a|b)`. */
+const GLOB_CHARACTER = /[*?[{(]/u;
 
 /** The part of a glob pattern before its first wildcard, eg `content/posts` for `content/posts/**\/*.md`. */
 function globBase(pattern: string): string {
@@ -550,9 +551,6 @@ class ContentBuilder {
           ...modules.map((module) => path.join(root, module)),
         ],
         imports: this.#dependencies,
-        patterns: [...this.#watched.values()]
-          .flat()
-          .flatMap((group) => group.include),
         root,
         watched: this.watchTargets,
       });

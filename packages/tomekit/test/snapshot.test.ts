@@ -258,6 +258,46 @@ describe("the snapshot in .tomekit", () => {
     }
   );
 
+  it("rebuilds after editing a nested file in a dot folder an extglob names", async () => {
+    const { root, write } = await createSnapshotProject({
+      "content/posts/.drafts/nested/hidden.md": "---\ntitle: Old\n---\n",
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        `"content/posts", { files: "@(.drafts|published)/**/*.md" }`
+      ),
+    });
+
+    await record(root);
+
+    await write({
+      "content/posts/.drafts/nested/hidden.md": "---\ntitle: New\n---\n",
+    });
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.code).toContain('"New!"');
+  });
+
+  it("never replays stale output after editing a file under a `!`-excluded folder", async () => {
+    const { root, write } = await createSnapshotProject({
+      "content/posts/drafts/nested/deep.md": "---\ntitle: Old\n---\n",
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        `"content/posts", { files: ["**/*.md", "!drafts/*"] }`
+      ),
+    });
+
+    await record(root);
+
+    await write({
+      "content/posts/drafts/nested/deep.md": "---\ntitle: New\n---\n",
+    });
+    const rebuilt = await build(root);
+    await rm(path.join(root, ".tomekit"), { recursive: true });
+
+    await expect(build(root)).resolves.toMatchObject({ code: rebuilt.code });
+  });
+
   it("never replays a build with content outside the root", async () => {
     const shared = await createProject({ "posts/hello.md": HELLO });
     const { root, write } = await createSnapshotProject();
