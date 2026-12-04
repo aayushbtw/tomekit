@@ -337,6 +337,23 @@ describe("the snapshot in .tomekit", () => {
     expect(rebuilt.code).toContain('"Secret!"');
   });
 
+  it("warns with the current file count after adding a file no pattern matches", async () => {
+    const { root, write } = await createSnapshotProject({
+      "content/posts/other/a.txt": "a",
+      "tomekit.config.ts": config.replace(
+        '"content/posts"',
+        '"content/posts", { files: "drafts/*.md" }'
+      ),
+    });
+
+    await build(root);
+    await write({ "content/posts/other/b.txt": "b" });
+
+    await expect(build(root)).resolves.toMatchObject({
+      warnings: [expect.stringContaining("4 other files")],
+    });
+  });
+
   it("never replays a build with content outside the root", async () => {
     const shared = await createProject({ "posts/hello.md": HELLO });
     const { root, write } = await createSnapshotProject();

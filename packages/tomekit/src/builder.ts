@@ -419,6 +419,7 @@ class ContentBuilder {
       documentFiles: loaded.flatMap(({ documents }) =>
         documents.flatMap(({ file }) => (file === undefined ? [] : [file]))
       ),
+      empty: loaded.some(({ documents }) => documents.length === 0),
       errors,
       hasLockfile: key !== undefined,
       modules,
@@ -521,12 +522,15 @@ class ContentBuilder {
     config: Config,
     {
       documentFiles,
+      empty,
       errors,
       hasLockfile,
       modules,
     }: {
       /** Each loaded document's file, relative to the root. */
       documentFiles: readonly string[];
+      /** Whether a collection has no documents. `directory()` then warns with a count of every file in its folder, which the snapshot doesn't list. */
+      empty: boolean;
       errors: readonly ContentError[];
       /** Without one, a package upgrade would go unnoticed. */
       hasLockfile: boolean;
@@ -539,6 +543,7 @@ class ContentBuilder {
     const replayable =
       snapshot !== undefined &&
       hasLockfile &&
+      !empty &&
       errors.length === 0 &&
       Object.values(config.collections).every((collection) =>
         isReplayable(collection.loader.load)
