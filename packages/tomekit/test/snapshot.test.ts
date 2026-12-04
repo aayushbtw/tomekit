@@ -210,30 +210,58 @@ describe("the snapshot in .tomekit", () => {
     expect(rebuilt.code).toContain('"Elsewhere!"');
   });
 
-  it("rebuilds after a content folder outside the root is replaced by a symlink to older files", async () => {
+  it.each([
+    ["settings", "settings"],
+    ["a nested folder", "lib/b/link"],
+  ])(
+    "rebuilds after a symlinked %s the config imports through is retargeted",
+    async (_, link) => {
+      const { root } = await createSnapshotProject({
+        "lib/b/keep.ts": "",
+        "original/suffix.ts": 'export const suffix = " A";\n',
+        "retargeted/suffix.ts": 'export const suffix = " B";\n',
+        "tomekit.config.ts": config.replace(
+          "./suffix.ts",
+          `./${link}/suffix.ts`
+        ),
+      });
+      const at = path.join(root, link);
+
+      await symlink(path.join(root, "original"), at);
+      await wait(50);
+      await build(root);
+      await build(root);
+
+      await rm(at);
+      await symlink(path.join(root, "retargeted"), at);
+
+      const rebuilt = await build(root);
+
+      expect(rebuilt.imported).toBeTruthy();
+      expect(rebuilt.code).toContain('"Hello B"');
+    }
+  );
+
+  it.each([
+    ["content", '"content/posts"', "posts"],
+    ["a module the config imports", '"./suffix.ts"', "suffix.ts"],
+  ])("never replays a build with %s outside the root", async (_, from, to) => {
     const shared = await createProject({
-      "current/posts/hello.md": "---\ntitle: Current\n---\n",
-      "older/posts/hello.md": "---\ntitle: Older\n---\n",
+      "posts/hello.md": HELLO,
+      "suffix.ts": 'export const suffix = "!";\n',
     });
     const { root, write } = await createSnapshotProject();
-    const current = path.join(shared.root, "current");
 
     await write({
       "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        JSON.stringify(path.relative(root, path.join(current, "posts")))
+        from,
+        JSON.stringify(path.relative(root, path.join(shared.root, to)))
       ),
     });
     await wait(50);
-    await record(root);
+    await build(root);
 
-    await rm(current, { recursive: true });
-    await symlink(path.join(shared.root, "older"), current);
-
-    const rebuilt = await build(root);
-
-    expect(rebuilt.imported).toBeTruthy();
-    expect(rebuilt.code).toContain('"Older!"');
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
   });
 
   it("rebuilds after deleting a content file", async () => {

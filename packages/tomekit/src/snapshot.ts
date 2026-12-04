@@ -158,14 +158,14 @@ function snapshotKey(root: string, configPath: string): string {
 function entriesOf(
   folder: string,
   ignore: readonly string[],
+  listed: ReadonlyMap<string, Dirent[]>,
   under = ""
 ): string[] {
-  const entries = readdirSync(path.join(folder, under), {
-    withFileTypes: true,
-  });
+  const at = path.join(folder, under);
+  const entries = listed.get(at) ?? readdirSync(at, { withFileTypes: true });
 
   return entries.flatMap((entry: Dirent) => {
-    const child = `${under}${entry.name}`;
+    const child = path.join(under, entry.name);
 
     if (
       entry.isSymbolicLink() &&
@@ -189,8 +189,34 @@ function entriesOf(
       return [];
     }
 
-    return [child, ...entriesOf(folder, ignore, `${child}${path.sep}`)];
+    return [child, ...entriesOf(folder, ignore, listed, child)];
   });
+}
+
+/** Every folder under `folder` with its entries, but in `node_modules` and dot folders. Throws on a symlink: imports resolve through one to real paths, so no input records it. */
+function listTree(
+  folder: string,
+  listed = new Map<string, Dirent[]>()
+): Map<string, Dirent[]> {
+  const entries = readdirSync(folder, { withFileTypes: true });
+
+  listed.set(folder, entries);
+
+  for (const entry of entries) {
+    if (entry.name === "node_modules") {
+      continue;
+    }
+
+    if (entry.isSymbolicLink()) {
+      throw new Error(`symlink: ${path.join(folder, entry.name)}`);
+    }
+
+    if (entry.isDirectory() && !entry.name.startsWith(".")) {
+      listTree(path.join(folder, entry.name), listed);
+    }
+  }
+
+  return listed;
 }
 
 /** The snapshot in `file` when it has `key`, nothing it read changed since it started, and what it wrote is as it left it. */
@@ -307,6 +333,20 @@ function writeSnapshot(
   const seen = new Set<string>();
   const folders: string[] = [];
   const inRoot = `${root}${path.sep}`;
+  const code = import.meta.dirname;
+  // tomekit's own modules are left to `code`, which holds every one.
+  const targets = watched.filter(
+    (target) => !target.path.startsWith(`${code}${path.sep}`)
+  );
+
+  // Folders outside the root can't be walked like it for symlinks.
+  for (const input of [...targets.map((target) => target.path), ...files]) {
+    if (input !== root && !input.startsWith(inRoot)) {
+      throw new Error(`outside the root: ${input}`);
+    }
+  }
+
+  const listed = listTree(root);
 
   function statInput(relative: string): Stats | undefined {
     const stats = lstatOf(located(prefix, relative));
@@ -337,7 +377,7 @@ function writeSnapshot(
 
     inputs.push([
       relative,
-      stats.isDirectory() ? entriesOf(input, ignore) : [],
+      stats.isDirectory() ? entriesOf(input, ignore, listed) : [],
     ]);
 
     // Only a folder that skips nothing holds every file under it.
@@ -347,7 +387,7 @@ function writeSnapshot(
   }
 
   // tomekit's code with every module next to it, like `codeKey`.
-  add(import.meta.dirname, []);
+  add(code, []);
 
   // Up to the closest folder with a lockfile, the one `codeKey` reads.
   for (const folder of foldersUp(root)) {
@@ -362,7 +402,7 @@ function writeSnapshot(
     }
   }
 
-  for (const target of watched) {
+  for (const target of targets) {
     add(target.path, target.ignore);
   }
 
@@ -371,13 +411,8 @@ function writeSnapshot(
     const parent = path.dirname(child);
     const relative = relativeTo(root, parent);
 
-    // The root and the folders above it change on every build, eg when Vite empties `dist`.
-    if (
-      parent === root ||
-      inRoot.startsWith(`${parent}${path.sep}`) ||
-      parent === path.dirname(parent) ||
-      seen.has(relative)
-    ) {
+    // The root changes on every build, eg when Vite empties `dist`.
+    if (child === root || parent === root || seen.has(relative)) {
       return;
     }
 
@@ -388,7 +423,7 @@ function writeSnapshot(
     addParents(parent);
   }
 
-  for (const target of watched) {
+  for (const target of targets) {
     addParents(target.path);
   }
 
