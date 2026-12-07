@@ -268,6 +268,9 @@ async function serve(root: string) {
     root,
     server: { hmr: false, middlewareMode: true },
   });
+  server.watcher.on("error", (e) => {
+    ((globalThis as any).__werr ??= []).push(String(e));
+  });
   onTestFinished(async () => {
     await server.close();
   });
@@ -328,8 +331,41 @@ describe("cached() in dev", () => {
           )
           .toContain("# A, EDITED");
       } catch (error) {
+        const fs = await import("node:fs");
+        const read = (p: string) => {
+          try {
+            return fs.readFileSync(p, "utf8").trim();
+          } catch (e) {
+            return String(e);
+          }
+        };
+        const fds = fs
+          .readdirSync("/proc/self/fd")
+          .map((fd) => {
+            try {
+              return fs.readlinkSync(`/proc/self/fd/${fd}`);
+            } catch {
+              return "";
+            }
+          })
+          .filter((l) => l.includes("inotify")).length;
+        let direct = "none";
+        try {
+          const file = path.join(project.root, "content/a.mdx");
+          const d = fs.watch(file, () => {
+            direct = "fired";
+          });
+          d.on("error", (e) => {
+            direct = `error ${e}`;
+          });
+          await project.write({ "content/a.mdx": "# a, again\n" });
+          await new Promise((r) => setTimeout(r, 500));
+          d.close();
+        } catch (e) {
+          direct = `throw ${e}`;
+        }
         log(
-          `poll failed readyEmitted=${w._readyEmitted} watched=${JSON.stringify(w.getWatched())}`
+          `poll failed node=${process.version} werr=${JSON.stringify((globalThis as any).__werr)} inotifyFds=${fds} max_instances=${read("/proc/sys/fs/inotify/max_user_instances")} max_watches=${read("/proc/sys/fs/inotify/max_user_watches")} directFsWatch=${direct}`
         );
         console.log(`[probe] FAIL\n${events.join("\n")}`);
         throw error;
