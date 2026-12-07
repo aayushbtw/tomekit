@@ -192,11 +192,22 @@ async function globbed(
         pattern.endsWith("/**") ? [pattern.slice(0, -"/**".length)] : []
       );
 
-  function relative(match: Dirent): string {
-    return path.relative(
-      absolute,
-      path.resolve(absolute, match.parentPath, match.name)
-    );
+  // Once per folder: `path.relative` on each match cost more than the glob.
+  const prefixes = new Map<string, string>();
+
+  function relative({ name, parentPath }: Dirent): string {
+    const cached = prefixes.get(parentPath);
+
+    if (cached !== undefined) {
+      return cached + name;
+    }
+
+    const folder = path.relative(absolute, path.resolve(absolute, parentPath));
+    const prefix = folder === "" ? "" : folder + path.sep;
+
+    prefixes.set(parentPath, prefix);
+
+    return prefix + name;
   }
 
   const matches: Match[] = [];
