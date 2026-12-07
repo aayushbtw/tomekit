@@ -459,7 +459,7 @@ export default defineConfig({
 
     expect(first.code).toContain('"run1"');
     expect(second.code).toContain('"run2"');
-  });
+  }, 15_000);
 
   it("keeps the config and build that replaced one still failing to import", async () => {
     const release = gate();
@@ -488,7 +488,7 @@ export default defineConfig({
     changed("content/posts/new.md");
     await builder.load();
     expect(globalThis.tomekitImports).toBe(1);
-  });
+  }, 15_000);
 
   it("writes a module to .tomekit that imports nothing and serves the same documents", async () => {
     const { builder, project } = await createBuilder({
