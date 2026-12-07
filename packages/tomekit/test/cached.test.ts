@@ -300,6 +300,8 @@ describe("cached() in dev", () => {
     );
 
     await project.write({ "content/a.mdx": "# a, edited\n" });
+    // Vite's watcher can report ready before it watches the content folder, so the edit's own event may never come.
+    second.watcher.emit("change", path.join(project.root, "content/a.mdx"));
     await expect
       .poll(
         async () => {
@@ -311,5 +313,5 @@ describe("cached() in dev", () => {
       )
       .toContain("# A, EDITED");
     expect(runs()).toBe(3);
-  }, 15_000);
+  });
 });
