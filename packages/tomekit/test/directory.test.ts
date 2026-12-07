@@ -77,8 +77,12 @@ async function loadTree(files: string[]) {
   };
 }
 
+function nested(file: string | undefined): boolean {
+  return file?.slice("content/posts/".length).includes("/") === true;
+}
+
 describe(directory, () => {
-  it("builds slug, metadata, body and file, in file name order", async () => {
+  it("builds slug, metadata, body and file, in file path order", async () => {
     const root = await project({
       "content/posts/b.md":
         "---\ntitle: B\ntags:\n  - one\n  - two\n---\n\nBody of B\n",
@@ -494,6 +498,21 @@ describe(directory, () => {
       await expect(loadTree(["**/*.md", "!drafts/**"])).resolves.toStrictEqual({
         ...all,
         files: all.files.filter((file) => file !== "content/posts/drafts/h.md"),
+      });
+    });
+
+    it("leaves out a folder only with folder/**, since other ! patterns match files", async () => {
+      const all = await loadTree(["**/*.md"]);
+
+      expect(all.files).toContain("content/posts/drafts/h.md");
+      expect(all.files).toContain("content/posts/x.md/inner.md");
+      expect(all.files).toContain("content/posts/a.md");
+      await expect(
+        loadTree(["**/*.md", "!drafts", "!x.md", "!a.md/"])
+      ).resolves.toStrictEqual(all);
+      await expect(loadTree(["**/*.md", "!*"])).resolves.toStrictEqual({
+        files: all.files.filter(nested),
+        issues: all.issues.filter(nested),
       });
     });
   });
