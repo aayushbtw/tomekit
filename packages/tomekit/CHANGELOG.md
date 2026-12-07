@@ -1,5 +1,17 @@
 # tomekit
 
+## 0.10.0
+
+### Minor Changes
+
+- [#3](https://github.com/aayushbtw/tomekit/pull/3) [`ff3d3d2`](https://github.com/aayushbtw/tomekit/commit/ff3d3d26e27a6e33f4b10212feebec8b0b01e50c) - **Breaking:** a `!` pattern in `directory()`'s `files` leaves out only the files it matches. Before, a `!` pattern that matched a folder also left out everything inside it, so `!drafts` dropped `drafts/a.md` and `!*` dropped every file. Use `!drafts/**` to leave out a folder. A `!` pattern now matches case-sensitively on macOS too, except inside wildcards, so `!Drafts/**` no longer leaves out `drafts/`. On Linux, `!drafts` no longer stops `tomekit watch` and the dev server from watching `drafts/`.
+
+### Patch Changes
+
+- [#3](https://github.com/aayushbtw/tomekit/pull/3) [`ff36d4d`](https://github.com/aayushbtw/tomekit/commit/ff36d4d977a4bb75c9bade819375b593bf07274c) - `directory()` finds files faster when `files` holds a `!` pattern, or any pattern other than `**/*.md`-style extension globs.
+
+- [`2c730ac`](https://github.com/aayushbtw/tomekit/commit/2c730ac4ebc580f7c0bba7fbf6ca794fceadc267) - `vite build`, `tomekit build` and `tomekit/register` skip the build when nothing changed since the last one, without importing `tomekit.config.ts`, so a repeat build of 1,000 files takes milliseconds. This applies when the config imports only packages. A build with errors, a loader other than `directory()`, or a config that imports local files still runs in full every time.
+
 ## 0.9.0
 
 ### Minor Changes
