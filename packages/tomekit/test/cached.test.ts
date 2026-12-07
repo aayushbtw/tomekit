@@ -276,40 +276,66 @@ async function serve(root: string) {
 }
 
 describe("cached() in dev", () => {
-  it("serves stored results to the client and ssr, and compiles an edited file again", async () => {
-    const project = await createApp();
-    const id = "/content/a.mdx";
+  it(
+    "serves stored results to the client and ssr, and compiles an edited file again",
+    { repeats: 15, timeout: 15_000 },
+    async () => {
+      const project = await createApp();
+      const id = "/content/a.mdx";
 
-    const first = await serve(project.root);
-    const compiled = await Promise.all([
-      first.environments.client.transformRequest(id),
-      first.environments.ssr.transformRequest(id),
-    ]);
-    expect(runs()).toBe(2);
-    // Closing saves what dev compiled.
-    await first.close();
+      const first = await serve(project.root);
+      const compiled = await Promise.all([
+        first.environments.client.transformRequest(id),
+        first.environments.ssr.transformRequest(id),
+      ]);
+      expect(runs()).toBe(2);
+      // Closing saves what dev compiled.
+      await first.close();
 
-    const second = await serve(project.root);
-    const served = await Promise.all([
-      second.environments.client.transformRequest(id),
-      second.environments.ssr.transformRequest(id),
-    ]);
-    expect(runs()).toBe(2);
-    expect(served.map((result) => result?.code)).toStrictEqual(
-      compiled.map((result) => result?.code)
-    );
+      const second = await serve(project.root);
+      const served = await Promise.all([
+        second.environments.client.transformRequest(id),
+        second.environments.ssr.transformRequest(id),
+      ]);
+      expect(runs()).toBe(2);
+      expect(served.map((result) => result?.code)).toStrictEqual(
+        compiled.map((result) => result?.code)
+      );
 
-    await project.write({ "content/a.mdx": "# a, edited\n" });
-    await expect
-      .poll(
-        async () => {
-          const result = await second.environments.client.transformRequest(id);
+      // biome-ignore lint: probe
+      const w = second.watcher as any;
+      const t0 = performance.now();
+      const events: string[] = [];
+      const log = (s: string) =>
+        events.push(`${(performance.now() - t0) | 0}ms ${s}`);
+      log(`before write readyEmitted=${w._readyEmitted}`);
+      second.watcher.on("ready", () => log("ready"));
+      second.watcher.on("all", (e: string, f: string) =>
+        log(`${e} ${path.relative(project.root, f)}`)
+      );
+      await project.write({ "content/a.mdx": "# a, edited\n" });
+      log("written");
+      try {
+        await expect
+          .poll(
+            async () => {
+              const result =
+                await second.environments.client.transformRequest(id);
 
-          return result?.code;
-        },
-        { timeout: 5000 }
-      )
-      .toContain("# A, EDITED");
-    expect(runs()).toBe(3);
-  }, 15_000);
+              return result?.code;
+            },
+            { timeout: 5000 }
+          )
+          .toContain("# A, EDITED");
+      } catch (error) {
+        log(
+          `poll failed readyEmitted=${w._readyEmitted} watched=${JSON.stringify(w.getWatched())}`
+        );
+        console.log(`[probe] FAIL\n${events.join("\n")}`);
+        throw error;
+      }
+      console.log(`[probe] pass ${events.slice(0, 4).join(" | ")}`);
+      expect(runs()).toBe(3);
+    }
+  );
 });
