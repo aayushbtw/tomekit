@@ -21,7 +21,8 @@
  * Three parts make this easy to get wrong. The walk is a `readdir` walk that
  * runs when every include is `**\/*<extension>` and nothing is excluded; any
  * other list goes through `fs.glob`, so the two must agree. The `!` patterns
- * go to `fs.glob` as `exclude`, apart from the includes. The parse cache lets a
+ * are matched per file, apart from the includes, and only `folder/**` makes
+ * `fs.glob` skip a folder. The parse cache lets a
  * dev load reuse a file's last result while its size, mtime and ctime match.
  *
  * Selection: for every tree and pattern list, the entries are exactly the

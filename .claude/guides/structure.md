@@ -15,5 +15,5 @@ Paths are relative to `packages/tomekit/src`.
 - Split a file when it takes on a second concern, not when it gets long.
 - State lives in a class with `#private` fields, not in `let`s inside a closure.
 - One explicit `export { ... }` list at the bottom of each file. No `export *` barrels.
-- One test file per source module in `packages/tomekit/test/` (`collection.ts` → `collection.test.ts`). Type-level tests go in `<module>.test-d.ts`, which `vpr check` type-checks and Vitest never runs.
+- One test file per source module in `packages/tomekit/test/` (`collection.ts` → `collection.test.ts`). Type-level tests go in `<module>.test-d.ts`, which `vpr check` type-checks and Vitest never runs. An oracle goes in `<module>.oracle.test.ts`.
 - Tests never rely on a built `dist`: CI runs them without one.
