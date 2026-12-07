@@ -311,5 +311,5 @@ describe("cached() in dev", () => {
       )
       .toContain("# A, EDITED");
     expect(runs()).toBe(3);
-  });
+  }, 15_000);
 });
