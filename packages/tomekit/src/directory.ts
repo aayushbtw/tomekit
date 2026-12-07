@@ -171,25 +171,48 @@ async function walk(
   return matches;
 }
 
+/** A segment that starts with `.`, which `**` and `*` never match. */
+const DOT_SEGMENT = /(?:^|\/)\./u;
+
+/**
+ * `!` patterns are checked with `matchesGlob` on each match. A string
+ * `exclude` also drops a folder it matches, so `!drafts` would drop
+ * `drafts/a.md`, and `fs.glob` never calls a function `exclude` on a match of
+ * literal segments, eg `.hid/a.md`.
+ */
 async function globbed(
   absolute: string,
   include: readonly string[],
   exclude: readonly string[]
 ): Promise<Match[]> {
+  // `folder/**` leaves out every name in the folder but dot names, so `glob` skips the folder unless an include can name a dot name.
+  const folders = include.some((pattern) => DOT_SEGMENT.test(pattern))
+    ? []
+    : exclude.flatMap((pattern) =>
+        pattern.endsWith("/**") ? [pattern.slice(0, -"/**".length)] : []
+      );
+
+  function relative(match: Dirent): string {
+    return path.relative(
+      absolute,
+      path.resolve(absolute, match.parentPath, match.name)
+    );
+  }
+
   const matches: Match[] = [];
 
   for await (const match of glob(include, {
     cwd: absolute,
-    exclude,
+    exclude: (entry) =>
+      entry.isDirectory() &&
+      folders.some((folder) => path.matchesGlob(relative(entry), folder)),
     withFileTypes: true,
   })) {
-    matches.push({
-      file: path.relative(
-        absolute,
-        path.resolve(absolute, match.parentPath, match.name)
-      ),
-      match,
-    });
+    const file = relative(match);
+
+    if (!exclude.some((pattern) => path.matchesGlob(file, pattern))) {
+      matches.push({ file, match });
+    }
   }
 
   return matches;
@@ -200,7 +223,7 @@ async function filesIn(
   include: readonly string[],
   exclude: readonly string[] = []
 ): Promise<string[]> {
-  // The walk builds `/` paths and has no `!` patterns, which `fs.glob` also applies to folders.
+  // The walk builds `/` paths and has no `!` patterns.
   const endings =
     process.platform === "win32" ||
     exclude.length > 0 ||
@@ -370,7 +393,7 @@ function directory(
   const patterns = [files].flat();
   const includes = patterns.filter((pattern) => !pattern.startsWith("!"));
 
-  // Passed to `glob` as `exclude`, so they only take away from what the others match, whatever their order.
+  // Matched apart from the includes, so they only take away from what the others match, whatever their order.
   const excludes = patterns.flatMap((pattern) =>
     pattern.startsWith("!") ? [pattern.slice(1)] : []
   );

@@ -190,7 +190,7 @@ const HELLO = "---\ntitle: Hello\ndate: 2026-03-27\n---\n";
 const LATER = "---\ntitle: Later\ndate: 2026-04-01\n---\n";
 
 describe("tomekit()", () => {
-  it("serves every collection in file name order", async () => {
+  it("serves every collection in file path order", async () => {
     const { server: dev } = await start({
       "content/posts/hello.md": HELLO,
       "content/posts/later.md": LATER,

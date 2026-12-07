@@ -9,7 +9,7 @@ const SETTLE_MS = 5;
 
 const DOT_SEGMENT = /(?:^|[\\/])\./u;
 
-/** Whether `name`, relative to `folder`, is in a dot folder, which `glob` never loads from, or is left out by a pattern. */
+/** Whether `name`, relative to `folder`, is in a dot folder, which `glob` never loads from, or in a folder a `folder/**` pattern leaves out. */
 function ignored(
   folder: string,
   name: string,
@@ -17,13 +17,13 @@ function ignored(
 ): boolean {
   const file = path.join(folder, name);
 
-  // A folder never matches its own `folder/**`, so that is checked without the `/**`.
+  // Only `folder/**` leaves out a folder. Other patterns match files, which the builder filters. A folder never matches its own `folder/**`, so that is checked without the `/**`.
   return (
     DOT_SEGMENT.test(name) ||
     patterns.some(
       (pattern) =>
-        path.matchesGlob(file, pattern) ||
-        (pattern.endsWith("/**") &&
+        pattern.endsWith("/**") &&
+        (path.matchesGlob(file, pattern) ||
           path.matchesGlob(file, pattern.slice(0, -"/**".length)))
     )
   );

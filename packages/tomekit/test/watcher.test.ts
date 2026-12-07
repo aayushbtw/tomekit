@@ -52,6 +52,12 @@ describe(ignored, () => {
     expect(ignored("/root", "posts", patterns)).toBeFalsy();
   });
 
+  it("keeps a folder that a pattern without /** names, since it matches only a file", () => {
+    expect(
+      ignored("/root", "drafts", [path.join("/root", "drafts")])
+    ).toBeFalsy();
+  });
+
   it("keeps a folder when a pattern leaves out only some of its files", () => {
     expect(
       ignored("/root", "posts", [path.join("/root", "**/*.draft.md")])

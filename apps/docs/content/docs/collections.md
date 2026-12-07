@@ -36,7 +36,9 @@ export default defineConfig({
 });
 ```
 
-`files` takes one glob or a list, relative to the directory, and defaults to `"**/*.md"`. A pattern that starts with `!` leaves out files the others match, wherever it sits in the list. Nothing else is left out for you, so a folder that holds other things, eg the project root, needs its own `!` patterns: `directory(".", { files: ["**/*.md", "!node_modules/**"] })`.
+`files` takes one glob or a list, relative to the directory, and defaults to `"**/*.md"`. A pattern that starts with `!` leaves out files the others match, wherever it sits in the list. To leave out a folder, end the pattern with `/**`. `!drafts/**` leaves out everything in `drafts`, but `!drafts` matches only a file named `drafts`. On macOS only, extensions match in any case, so `**/*.md` also loads `notes.MD`.
+
+`directory()` skips dot-named files and folders, and anything inside a symlinked folder, unless a pattern names them. For example, `.notes/*.md` loads the Markdown files in `.notes`. Nothing else is skipped, so a folder that holds other things, eg the project root, needs its own `!` patterns: `directory(".", { files: ["**/*.md", "!node_modules/**"] })`.
 
 ### Your own loader
 
