@@ -311,7 +311,33 @@ describe("cached() in dev", () => {
       const events: string[] = [];
       const log = (s: string) =>
         events.push(`${(performance.now() - t0) | 0}ms ${s}`);
-      log(`before write readyEmitted=${w._readyEmitted}`);
+      const nodeFs = await import("node:fs");
+      const kernelWatches = () => {
+        try {
+          const ino = (p: string) =>
+            nodeFs.statSync(path.join(project.root, p)).ino.toString(16);
+          const wanted = { a: ino("content/a.mdx"), content: ino("content") };
+          let lines: string[] = [];
+          for (const fd of nodeFs.readdirSync("/proc/self/fd")) {
+            let link = "";
+            try {
+              link = nodeFs.readlinkSync(`/proc/self/fd/${fd}`);
+            } catch {}
+            if (link.includes("inotify")) {
+              lines = nodeFs
+                .readFileSync(`/proc/self/fdinfo/${fd}`, "utf8")
+                .split("\n")
+                .filter((l) => l.startsWith("inotify"));
+            }
+          }
+          const has = (i: string) =>
+            lines.some((l) => l.includes(` ino:${i} `));
+          return `kernel a.mdx=${has(wanted.a)} content=${has(wanted.content)} total=${lines.length}`;
+        } catch (e) {
+          return `kernel ${e}`;
+        }
+      };
+      log(`before write readyEmitted=${w._readyEmitted} ${kernelWatches()}`);
       second.watcher.on("ready", () => log("ready"));
       second.watcher.on("raw", (e: string, f: string) => log(`raw ${e} ${f}`));
       second.watcher.on("all", (e: string, f: string) =>
@@ -332,7 +358,8 @@ describe("cached() in dev", () => {
           )
           .toContain("# A, EDITED");
       } catch (error) {
-        const fs = await import("node:fs");
+        log(`at failure ${kernelWatches()}`);
+        const fs = nodeFs;
         const read = (p: string) => {
           try {
             return fs.readFileSync(p, "utf8").trim();
