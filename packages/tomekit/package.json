@@ -54,8 +54,10 @@
   },
   "devDependencies": {
     "@mdx-js/rollup": "^3.1.1",
+    "@tanstack/oracles": "^0.0.1",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "fast-check": "^4.11.0",
     "js-yaml": "^5.4.2",
     "typescript": "catalog:",
     "vite": "catalog:",
