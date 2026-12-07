@@ -313,6 +313,7 @@ describe("cached() in dev", () => {
         events.push(`${(performance.now() - t0) | 0}ms ${s}`);
       log(`before write readyEmitted=${w._readyEmitted}`);
       second.watcher.on("ready", () => log("ready"));
+      second.watcher.on("raw", (e: string, f: string) => log(`raw ${e} ${f}`));
       second.watcher.on("all", (e: string, f: string) =>
         log(`${e} ${path.relative(project.root, f)}`)
       );
