@@ -819,9 +819,12 @@ class ContentBuilder {
       })
     );
 
+    // A collection renamed by case only keeps its old folder on a case-insensitive file system, so `readdir` lists live modules under it.
+    const live = new Set([...kept].map((file) => file.toLowerCase()));
+
     await Promise.all(
       [...onDisk].map(async (file) => {
-        if (!kept.has(file)) {
+        if (!live.has(file.toLowerCase())) {
           onDisk.delete(file);
           written.delete(file);
           await rm(path.join(root, file), { force: true });

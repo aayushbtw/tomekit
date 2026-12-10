@@ -734,6 +734,38 @@ describe("generated modules", () => {
     ]);
   });
 
+  it("keeps one in later processes after its collection is renamed by case only", async () => {
+    const { builder, project } = await createBuilder({
+      "content/posts/hello.md": `${HELLO}Hello body\n`,
+      "tomekit.config.ts": valueAndTextModules.replace(
+        "    posts: {",
+        "    Posts: {"
+      ),
+    });
+
+    await builder.load();
+    await project.write({ "tomekit.config.ts": valueAndTextModules });
+
+    async function build() {
+      const next = new ContentBuilder({
+        configPath: path.join(project.root, "tomekit.config.ts"),
+        dev: false,
+        rebuilds: true,
+        root: project.root,
+      });
+
+      return await next.load();
+    }
+
+    await build();
+    const { code } = await build();
+    const post = /\.tomekit\/modules\/posts\/hello\.[\da-f]+\.js/u.exec(code);
+
+    await expect(
+      readFile(path.join(project.root, String(post)), "utf-8")
+    ).resolves.toContain('"<p>Hello body</p>"');
+  });
+
   it("writes every one again after .tomekit is deleted while the builder runs", async () => {
     const { builder, changed, project } = await createBuilder({
       "content/posts/hello.md": HELLO,
