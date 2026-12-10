@@ -55,7 +55,10 @@
  * Limits: patterns use `**`, `*` with a `.` prefix or an extension suffix, and
  * literal names; no braces, `?`, classes, extglobs, trailing `/` or `..`.
  * Names have no case variants beyond the extension, since macOS file systems
- * ignore case and macOS globbing ignores case in the whole name. No dot-named
+ * ignore case and macOS globbing ignores case in the whole name. Names are
+ * Markdown or have no extension, so YAML and JSON files, extensions
+ * `directory()` can't read and the `slug` option are judged only by
+ * directory.test.ts. No dot-named
  * file without a further extension, whose slug no rule decides. The folder is
  * always a readable `content/posts` inside the root, so the folder issues, the
  * paths built for the root itself or a folder outside it, and a folder that

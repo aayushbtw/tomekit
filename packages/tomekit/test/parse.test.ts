@@ -5,7 +5,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { LOCATE, parse } from "../src/parse";
 
 function parseText(text: string, file = "hello.md") {
-  return parse({ file, filePath: path.join("content/posts", file), text });
+  return parse({
+    file,
+    filePath: path.join("content/posts", file),
+    format: "markdown",
+    text,
+  });
 }
 
 function entryOf(text: string, file?: string) {

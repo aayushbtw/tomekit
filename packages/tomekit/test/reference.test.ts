@@ -21,7 +21,8 @@ function document(
   const locate =
     text === undefined
       ? undefined
-      : parse({ file: `${slug}.md`, filePath: file, text }).entry?.[LOCATE];
+      : parse({ file: `${slug}.md`, filePath: file, format: "markdown", text })
+          .entry?.[LOCATE];
 
   return {
     file: text === undefined ? undefined : file,

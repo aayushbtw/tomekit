@@ -425,6 +425,27 @@ describe("the snapshot in .tomekit", () => {
     expect(next.code).toContain('"Later!"');
   });
 
+  it("replays a build with file(), and rebuilds after its file is edited", async () => {
+    const { root, write } = await createSnapshotProject({
+      "data/authors.yaml": "ada:\n  name: Ada\n",
+      "tomekit.config.ts": config
+        .replace("directory }", "directory, file }")
+        .replace(
+          "  collections: {",
+          `  collections: {
+    authors: { loader: file("data/authors.yaml"), schema: z.object({ name: z.string() }) },`
+        ),
+    });
+
+    await record(root);
+
+    await write({ "data/authors.yaml": "ada:\n  name: Lovelace\n" });
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBe(true);
+    expect(rebuilt.code).toContain('"Lovelace"');
+  });
+
   it("runs a loader other than directory() on every build", async () => {
     const { root } = await createSnapshotProject({
       "tomekit.config.ts": custom,

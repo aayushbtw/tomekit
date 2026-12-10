@@ -4,8 +4,8 @@ import path from "node:path";
 
 import type { Entry, FileInfo, Loader, LoadIssue } from "./index";
 import { isString } from "./kind";
-import { parse } from "./parse";
-import type { LocatedEntry } from "./parse";
+import { formatOf, parse } from "./parse";
+import type { LocatedEntry, SlugOf } from "./parse";
 import { isProfiled, PROFILE, timed } from "./profile";
 import type { PhaseRecorder } from "./profile";
 
@@ -37,7 +37,13 @@ const LEAVES_FOLDER = /\.\.|(?:^!?|[{,(|])(?:[/\\]|[a-z]:)/iu;
  *
  * @internal
  */
-type Glob = "**/*.md" | "**/*.mdx" | "*.md" | (string & Record<never, never>);
+type Glob =
+  | "**/*.md"
+  | "**/*.mdx"
+  | "**/*.yaml"
+  | "**/*.json"
+  | "*.md"
+  | (string & Record<never, never>);
 
 /**
  * Options for {@link directory}.
@@ -55,6 +61,19 @@ interface DirectoryOptions {
    * @default "**\/*.md"
    */
   files?: Glob | readonly Glob[];
+  /**
+   * Makes the slug of each file without a `slug` key, from its path inside
+   * the directory.
+   *
+   * @default the path without its extension, eg `guides/setup`
+   *
+   * @example
+   * ```ts
+   * directory("content/docs", { slug: (file) => file.replace(/\.md$/u, "").replace(/\/index$/u, "") })
+   * // guides/index.md → "guides"
+   * ```
+   */
+  slug?: SlugOf;
 }
 
 function isMissing(cause: unknown): boolean {
@@ -311,13 +330,28 @@ function foundFiles(
 
 async function read(
   { absolute, file, filePath }: FoundFile,
+  slug: SlugOf | undefined,
   profile?: PhaseRecorder
 ): Promise<FileResult> {
+  const format = formatOf(file);
+
+  if (format === undefined) {
+    return {
+      entry: undefined,
+      filePath,
+      issues: [
+        {
+          message: `\`directory()\` reads Markdown (.md, .markdown, .mdx) and data files (.yaml, .yml, .json), not "${path.basename(file)}". Leave it out with a \`!\` pattern in \`files\``,
+        },
+      ],
+    };
+  }
+
   try {
     const text = await readFile(absolute, "utf-8");
 
     const parsed = timed(profile, "parse", () =>
-      parse({ file, filePath, text })
+      parse({ file, filePath, format, slug, text })
     );
 
     profile?.run("parse");
@@ -339,7 +373,12 @@ async function read(
  * an edit in dev reads and parses only the files that changed.
  */
 class ParseCache {
+  readonly #slug: SlugOf | undefined;
   #results = new Map<string, { result: FileResult; version: string }>();
+
+  constructor(slug: SlugOf | undefined) {
+    this.#slug = slug;
+  }
 
   async results(
     root: string,
@@ -363,7 +402,7 @@ class ParseCache {
           return cached.result;
         }
 
-        const result = await read(file, profile);
+        const result = await read(file, this.#slug, profile);
 
         // A read error is not cached, so the next load tries again.
         if (version !== undefined && result.entry !== undefined) {
@@ -381,12 +420,13 @@ class ParseCache {
 }
 
 /**
- * Loads each Markdown file in a directory as an entry: its frontmatter is the
- * metadata and the rest is the body.
+ * Loads each file in a directory as an entry: a Markdown file's frontmatter
+ * is the metadata and the rest is the body, and a YAML or JSON file is all
+ * metadata.
  *
  * @remarks
- * The slug is the frontmatter's `slug`, or the file's path inside the
- * directory without the extension, eg `guides/setup`.
+ * The slug is the metadata's `slug`, or the file's path inside the directory
+ * without the extension, eg `guides/setup`.
  *
  * @param folder Relative to the project root, eg `content/posts`.
  *
@@ -400,7 +440,7 @@ class ParseCache {
  */
 function directory(
   folder: string,
-  { files = DEFAULT_FILES }: DirectoryOptions = {}
+  { files = DEFAULT_FILES, slug }: DirectoryOptions = {}
 ): Loader<FileInfo> {
   const patterns = [files].flat();
   const includes = patterns.filter((pattern) => !pattern.startsWith("!"));
@@ -410,7 +450,7 @@ function directory(
     pattern.startsWith("!") ? [pattern.slice(1)] : []
   );
 
-  const cache = new ParseCache();
+  const cache = new ParseCache(slug);
 
   const loader: Loader<FileInfo> = {
     async load(context) {
@@ -456,7 +496,7 @@ function directory(
       const results = dev
         ? await cache.results(root, located, profile)
         : await Promise.all(
-            located.map(async (file) => await read(file, profile))
+            located.map(async (file) => await read(file, slug, profile))
           );
 
       const entries: Entry<FileInfo>[] = [];
@@ -479,14 +519,19 @@ function directory(
     },
   };
 
-  // On `load`, not the loader, so a wrapper that replaces `load` drops it; not enumerable, so copying `load`'s properties drops it too.
-  Object.defineProperty(loader.load, STABLE_ENTRIES, { value: true });
-
-  if (!patterns.some((pattern) => LEAVES_FOLDER.test(pattern))) {
-    Object.defineProperty(loader.load, REPLAYABLE, { value: true });
-  }
+  markBuiltIn(loader.load, patterns);
 
   return loader;
+}
+
+/** Marks a built-in loader's `load`, which reads only files under `patterns`, relative to its folder or the root. */
+function markBuiltIn(load: Loader["load"], patterns: readonly string[]): void {
+  // On `load`, not the loader, so a wrapper that replaces `load` drops it; not enumerable, so copying `load`'s properties drops it too.
+  Object.defineProperty(load, STABLE_ENTRIES, { value: true });
+
+  if (!patterns.some((pattern) => LEAVES_FOLDER.test(pattern))) {
+    Object.defineProperty(load, REPLAYABLE, { value: true });
+  }
 }
 
 export {
@@ -494,5 +539,7 @@ export {
   type DirectoryOptions,
   type Glob,
   hasStableEntries,
+  isMissing,
   isReplayable,
+  markBuiltIn,
 };

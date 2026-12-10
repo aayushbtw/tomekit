@@ -40,7 +40,7 @@ The unindented rows are stages. They run one after another, so they add up to th
 
 The indented rows split `collections`. Entries are built in parallel, so each row is the time spent in that step, added up over every entry:
 
-- `parse`: reading frontmatter with `directory()`. In dev, only files that changed are parsed; the rest count as reused.
+- `parse`: reading frontmatter and YAML or JSON files with `directory()`. In dev, only files that changed are parsed; the rest count as reused.
 - `validate`: your schema.
 - `transform`: your `transform`. Entries that didn't change are reused from the [cache](/transform#caching) without calling it.
 - `serialize`: checking and serializing documents for the module.

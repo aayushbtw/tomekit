@@ -41,11 +41,34 @@ function isLocated(entry: Entry): entry is LocatedEntry {
   return LOCATE in entry;
 }
 
+type Format = "data" | "markdown";
+
+const FORMATS = new Map<string, Format>([
+  ["", "markdown"],
+  [".markdown", "markdown"],
+  [".md", "markdown"],
+  [".mdx", "markdown"],
+  [".json", "data"],
+  [".yaml", "data"],
+  [".yml", "data"],
+]);
+
+function formatOf(file: string): Format | undefined {
+  return FORMATS.get(
+    EXTENSION.exec(path.basename(file))?.[0].toLowerCase() ?? ""
+  );
+}
+
+/** Makes a slug from a file's path inside its directory, eg `guides/setup.md`. */
+type SlugOf = (file: string) => string;
+
 interface ParseInput {
   /** Relative to the collection directory, eg `guides/setup.md`. */
   file: string;
   /** Relative to the project root. */
   filePath: string;
+  format: Format;
+  slug?: SlugOf | undefined;
   /** The file's full text, frontmatter included. */
   text: string;
 }
@@ -211,8 +234,37 @@ function offsetOf(
   return offset;
 }
 
+/** Parses the YAML again only on `locate`, eg for an issue, so a build doesn't hold every file's events. */
+class YamlLocator {
+  readonly #firstLine: number;
+  readonly #yaml: string;
+  #events: Event[] | undefined;
+
+  constructor(yaml: string, firstLine: number) {
+    this.#yaml = yaml;
+    this.#firstLine = firstLine;
+  }
+
+  at(offset: number | undefined): Position {
+    if (offset === undefined) {
+      return { column: 1, line: 1 };
+    }
+
+    const { column, line } = position(this.#yaml, offset);
+
+    return { column, line: line + this.#firstLine - 1 };
+  }
+
+  locate(keys: readonly string[]): Position {
+    this.#events ??= parseEvents(this.#yaml, {});
+
+    return this.at(offsetOf(this.#events, this.#yaml, keys));
+  }
+}
+
 function readYaml(
-  source: string
+  source: string,
+  subject: string
 ):
   | { issue?: undefined; value: unknown }
   | { issue: { message: string; offset: number | undefined } } {
@@ -236,8 +288,7 @@ function readYaml(
   if (documents.length > 1) {
     return {
       issue: {
-        message:
-          "frontmatter must be one YAML document. Remove the `...` or `---` inside it",
+        message: `${subject} must be one YAML document. Remove the \`...\` or \`---\` inside it`,
         offset: undefined,
       },
     };
@@ -246,66 +297,118 @@ function readYaml(
   return { value: documents[0] };
 }
 
-/** Splits a Markdown file into an entry: frontmatter as metadata, the rest as body. Reads nothing from disk. */
-function parse({ file, filePath, text: raw }: ParseInput): ParseResult {
+function withoutBom(text: string): string {
   // Editors that save a byte order mark put it before the opening `---`, which would hide the frontmatter.
-  const text = raw.startsWith("﻿") ? raw.slice(1) : raw;
+  return text.startsWith("﻿") ? text.slice(1) : text;
+}
+
+function notKeys(subject: string, isList: boolean): string {
+  return `${subject} must be keys and values, eg "title: Hello", not ${isList ? "a list" : "a single value"}`;
+}
+
+interface Split {
+  body: string;
+  locate: Locate;
+  locator: YamlLocator;
+  subject: string;
+  yaml: string | undefined;
+}
+
+function split(format: Format, text: string): Split {
+  if (format === "data") {
+    const locator = new YamlLocator(text, 1);
+
+    return {
+      body: "",
+      locate: (keys) => locator.locate(keys),
+      locator,
+      subject: "a data file",
+      yaml: text,
+    };
+  }
+
   const match = FRONTMATTER.exec(text);
-  const frontmatter = match?.groups?.data;
+  const yaml = match?.groups?.data;
 
-  const yaml = frontmatter === undefined ? undefined : readYaml(frontmatter);
-
-  /** Where an offset into the YAML is. With no offset it is the opening `---`. */
-  function positionAt(offset: number | undefined): Position {
-    if (offset === undefined) {
-      return { column: 1, line: 1 };
-    }
-
-    const start = (match?.[0].indexOf("\n") ?? -1) + 1;
-
-    return position(text, start + offset);
-  }
-
-  if (yaml?.issue !== undefined) {
-    const { message, offset } = yaml.issue;
-
-    return { entry: undefined, issues: [{ ...positionAt(offset), message }] };
-  }
-
-  // Not checked here: `loadCollection` checks every entry, and YAML aliases can still make a cycle.
-  const metadata: unknown = yaml?.value ?? {};
-
-  const slug =
-    isPlainObject(metadata) && "slug" in metadata ? metadata.slug : undefined;
-
-  // Parsed again only when a file has an issue, so a build doesn't hold every file's events.
-  let events: Event[] | undefined;
+  // Frontmatter starts on the line after the opening `---`.
+  const locator = new YamlLocator(yaml ?? "", 2);
 
   function locate(keys: readonly string[]): Position | undefined {
     if (match === null) {
       return undefined;
     }
 
-    if (frontmatter === undefined) {
-      return positionAt(undefined);
-    }
-
-    events ??= parseEvents(frontmatter, {});
-
-    return positionAt(offsetOf(events, frontmatter, keys));
+    return yaml === undefined ? locator.at(undefined) : locator.locate(keys);
   }
 
-  const frontmatterIssues = isPlainObject(metadata)
+  return {
+    body: match ? text.slice(match[0].length) : text,
+    locate,
+    locator,
+    subject: "frontmatter",
+    yaml,
+  };
+}
+
+function pathSlug(file: string, slugOf: SlugOf | undefined) {
+  const relative = file.replaceAll(path.sep, "/");
+  const fallback = relative.replace(EXTENSION, "");
+
+  if (slugOf === undefined) {
+    return { issues: [], slug: fallback };
+  }
+
+  const slug = slugOf(relative);
+
+  return isSlug(slug)
+    ? { issues: [], slug }
+    : {
+        issues: [
+          {
+            message: `\`slug\` returned ${JSON.stringify(slug)} for this file, but a slug must be a non-empty string. Fix the \`slug\` option of \`directory()\``,
+          },
+        ],
+        slug: fallback,
+      };
+}
+
+function parse({
+  file,
+  filePath,
+  format,
+  slug: slugOf,
+  text,
+}: ParseInput): ParseResult {
+  const { body, locate, locator, subject, yaml } = split(
+    format,
+    withoutBom(text)
+  );
+
+  const read = yaml === undefined ? undefined : readYaml(yaml, subject);
+
+  if (read?.issue !== undefined) {
+    const { message, offset } = read.issue;
+
+    return { entry: undefined, issues: [{ ...locator.at(offset), message }] };
+  }
+
+  // Not checked here: `loadCollection` checks every entry, and YAML aliases can still make a cycle.
+  const metadata: unknown = read?.value ?? {};
+
+  const written =
+    isPlainObject(metadata) && "slug" in metadata ? metadata.slug : undefined;
+
+  const metadataIssues = isPlainObject(metadata)
     ? []
     : [
         {
           ...locate([]),
-          message: `frontmatter must be keys and values, eg "title: Hello", not ${Array.isArray(metadata) ? "a list" : "a single value"}`,
+          message: notKeys(subject, Array.isArray(metadata)),
         },
       ];
 
   const slugIssues =
-    slug === undefined || isSlug(slug)
+    written === undefined || isSlug(written)
       ? []
       : [
           {
@@ -315,26 +418,144 @@ function parse({ file, filePath, text: raw }: ParseInput): ParseResult {
           },
         ];
 
+  const slug = isSlug(written)
+    ? { issues: [], slug: written }
+    : pathSlug(file, slugOf);
+
   return {
-    issues: [...frontmatterIssues, ...slugIssues],
+    issues: [...metadataIssues, ...slugIssues, ...slug.issues],
     entry: {
-      body: match ? text.slice(match[0].length) : text,
+      body,
       file: { path: filePath },
       [LOCATE]: locate,
       metadata: isPlainObject(metadata) ? metadata : {},
-      slug: isSlug(slug)
-        ? slug
-        : file.replaceAll(path.sep, "/").replace(EXTENSION, ""),
+      slug: slug.slug,
     },
   };
 }
 
+/** While the file has issues, its entries are still validated, then left out. */
+interface ParsedEntries {
+  entries: LocatedEntry[];
+  issues: Issue[];
+}
+
+function parseEntries({
+  filePath,
+  text: raw,
+}: {
+  /** Relative to the project root. */
+  filePath: string;
+  text: string;
+}): ParsedEntries {
+  const text = withoutBom(raw);
+  const locator = new YamlLocator(text, 1);
+  const read = readYaml(text, "a data file");
+  const parsed: ParsedEntries = { entries: [], issues: [] };
+
+  if (read.issue !== undefined) {
+    const { message, offset } = read.issue;
+
+    parsed.issues.push({ ...locator.at(offset), message });
+
+    return parsed;
+  }
+
+  function report(where: Position, message: string) {
+    parsed.issues.push({ ...where, message });
+  }
+
+  function placed(
+    at: string
+  ): Pick<LocatedEntry, "body" | "file" | typeof LOCATE> {
+    return {
+      body: "",
+      file: { path: filePath },
+      [LOCATE]: (keys) => locator.locate([at, ...keys]),
+    };
+  }
+
+  const { value } = read;
+
+  if (Array.isArray(value)) {
+    const firstAtBySlug = new Map<string, string>();
+
+    for (const [index, item] of value.entries()) {
+      const at = String(index);
+
+      if (!isPlainObject(item)) {
+        report(locator.locate([at]), notKeys("an entry", Array.isArray(item)));
+        continue;
+      }
+
+      if (!("slug" in item)) {
+        report(
+          locator.locate([at]),
+          'each entry in a list needs a slug, eg "slug: hello". Add one, or key the entries by slug'
+        );
+        continue;
+      }
+
+      const { slug } = item;
+
+      if (!isSlug(slug)) {
+        report(
+          locator.locate([at, "slug"]),
+          'slug: must be a non-empty string, eg "hello-world"'
+        );
+        continue;
+      }
+
+      const first = firstAtBySlug.get(slug);
+
+      if (first !== undefined) {
+        const { line } = locator.locate([first, "slug"]);
+
+        report(
+          locator.locate([at, "slug"]),
+          `slug "${slug}" is already used by the entry on line ${line}. Change one of them`
+        );
+        continue;
+      }
+
+      firstAtBySlug.set(slug, at);
+      parsed.entries.push({ ...placed(at), metadata: item, slug });
+    }
+  } else if (isPlainObject(value)) {
+    for (const [slug, item] of Object.entries(value)) {
+      if (!isPlainObject(item)) {
+        report(
+          locator.locate([slug]),
+          notKeys("an entry", Array.isArray(item))
+        );
+      } else if ("slug" in item) {
+        report(
+          locator.locate([slug, "slug"]),
+          `slug: a map's keys are its slugs, so this entry's slug is "${slug}". Remove this one`
+        );
+      } else {
+        parsed.entries.push({ ...placed(slug), metadata: item, slug });
+      }
+    }
+  } else if (value !== undefined && value !== null) {
+    report(
+      locator.locate([]),
+      "a data file must be a list or a map of entries, not a single value"
+    );
+  }
+
+  return parsed;
+}
+
 export {
+  formatOf,
   isLocated,
   type Locate,
   LOCATE,
   type LocatedEntry,
   parse,
+  parseEntries,
   type ParseResult,
   type Position,
+  type SlugOf,
 };

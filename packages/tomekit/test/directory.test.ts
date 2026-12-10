@@ -79,6 +79,13 @@ async function loadTree(files: string[]) {
   };
 }
 
+function slugged(slug: (file: string) => string) {
+  return defineCollection({
+    ...posts,
+    loader: directory("content/posts", { slug }),
+  });
+}
+
 function nested(file: string | undefined): boolean {
   return file?.slice("content/posts/".length).includes("/") === true;
 }
@@ -521,6 +528,147 @@ describe(directory, () => {
         files: all.files.filter(nested),
         issues: all.issues.filter(nested),
       });
+    });
+  });
+
+  describe("data files", () => {
+    const data = defineCollection({
+      loader: directory("content/posts", {
+        files: ["**/*.yaml", "**/*.yml", "**/*.json"],
+      }),
+      schema: posts.schema,
+    });
+
+    it("loads a YAML or JSON file as metadata, slugged by its `slug` or its path", async () => {
+      const root = await project({
+        "content/posts/a.yaml": "title: A\ntags: [one]\n",
+        "content/posts/b.json": '{ "title": "B", "slug": "bee" }',
+        "content/posts/nested/c.yml": "title: C\n",
+      });
+
+      const { documents, errors } = await loadCollection("posts", data, root);
+
+      expect(errors).toStrictEqual([]);
+      expect(outputs(documents)).toStrictEqual([
+        {
+          body: "",
+          file: { path: "content/posts/a.yaml" },
+          metadata: { tags: ["one"], title: "A" },
+          slug: "a",
+        },
+        {
+          body: "",
+          file: { path: "content/posts/b.json" },
+          metadata: { tags: [], title: "B" },
+          slug: "bee",
+        },
+        {
+          body: "",
+          file: { path: "content/posts/nested/c.yml" },
+          metadata: { tags: [], title: "C" },
+          slug: "nested/c",
+        },
+      ]);
+    });
+
+    it("points at the key a schema error is about, in JSON flow mappings too", async () => {
+      const root = await project({
+        "content/posts/a.json": '{"title":"A","tags":["one",2]}',
+        "content/posts/b.json": '{\n  "title": 3\n}\n',
+        "content/posts/c.yaml": "tags: []\n",
+      });
+
+      const { errors } = await loadCollection("posts", data, root);
+
+      expect(messages(errors)).toStrictEqual([
+        expect.stringMatching(/^content\/posts\/a\.json:1:28: tags\.1: /u),
+        expect.stringMatching(/^content\/posts\/b\.json:2:3: title: /u),
+        expect.stringMatching(/^content\/posts\/c\.yaml:1:1: title: /u),
+      ]);
+    });
+
+    it("reports a data file that isn't keys and values", async () => {
+      const root = await project({ "content/posts/a.yaml": "- one\n- two\n" });
+
+      const { errors } = await loadCollection("posts", data, root);
+
+      expect(messages(errors)).toStrictEqual([
+        'content/posts/a.yaml:1:1: a data file must be keys and values, eg "title: Hello", not a list',
+        expect.stringMatching(/^content\/posts\/a\.yaml:1:1: title: /u),
+      ]);
+    });
+  });
+
+  it("reports a file it can't read by its extension, and loads the rest", async () => {
+    const root = await project({
+      "content/posts/a.md": "---\ntitle: A\n---\n",
+      "content/posts/notes.txt": "title: Notes",
+    });
+
+    const { documents, errors } = await loadCollection(
+      "posts",
+      defineCollection({
+        ...posts,
+        loader: directory("content/posts", { files: "*" }),
+      }),
+      root
+    );
+
+    expect(documents.map((document) => document.slug)).toStrictEqual(["a"]);
+    expect(messages(errors)).toStrictEqual([
+      'content/posts/notes.txt: `directory()` reads Markdown (.md, .markdown, .mdx) and data files (.yaml, .yml, .json), not "notes.txt". Leave it out with a `!` pattern in `files`',
+    ]);
+  });
+
+  describe("slug", () => {
+    it("makes the slug of each file without a frontmatter `slug` from its path", async () => {
+      const root = await project({
+        "content/posts/2026-01-01-hello.md": "---\ntitle: Hello\n---\n",
+        "content/posts/guides/index.md": "---\ntitle: Guides\n---\n",
+        "content/posts/kept.md": "---\ntitle: Kept\nslug: mine\n---\n",
+      });
+
+      const seen: string[] = [];
+
+      const { documents } = await loadCollection(
+        "posts",
+        slugged((file) => {
+          seen.push(file);
+
+          return file
+            .replace(/^\d{4}-\d{2}-\d{2}-/u, "")
+            .replace(/\.md$/u, "")
+            .replace(/\/index$/u, "");
+        }),
+        root
+      );
+
+      expect(documents.map((document) => document.slug)).toStrictEqual([
+        "hello",
+        "guides",
+        "mine",
+      ]);
+      expect(seen.toSorted()).toStrictEqual([
+        "2026-01-01-hello.md",
+        "guides/index.md",
+      ]);
+    });
+
+    it("reports a file whose `slug` is empty, and leaves it out", async () => {
+      const root = await project({
+        "content/posts/a.md": "---\ntitle: A\n---\n",
+      });
+
+      const { documents, errors } = await loadCollection(
+        "posts",
+        slugged(() => ""),
+        root
+      );
+
+      expect(documents).toStrictEqual([]);
+      expect(messages(errors)).toStrictEqual([
+        'content/posts/a.md: `slug` returned "" for this file, but a slug must be a non-empty string. Fix the `slug` option of `directory()`',
+      ]);
     });
   });
 

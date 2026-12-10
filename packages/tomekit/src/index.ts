@@ -101,8 +101,8 @@ interface Entry<TFile extends FileInfo | undefined = FileInfo | undefined> {
  * @example
  * ```ts
  * const pages: Loader = {
- *   load: async ({ collection, root }) => ({
- *     entries: JSON.parse(await readFile(path.join(root, `data/${collection}.json`), "utf-8")),
+ *   load: async ({ collection }) => ({
+ *     entries: await (await fetch(`https://cms.example.com/${collection}`)).json(),
  *   }),
  * };
  * ```
@@ -123,10 +123,11 @@ interface LoadContext {
    *
    * @example
    * ```ts
-   * const authors: Loader = {
+   * const tags: Loader = {
    *   load: async ({ root, watch }) => {
-   *     watch("data/authors.json");
-   *     return { entries: JSON.parse(await readFile(path.join(root, "data/authors.json"), "utf-8")) };
+   *     watch("data/tags.txt");
+   *     const text = await readFile(path.join(root, "data/tags.txt"), "utf-8");
+   *     return { entries: text.split("\n").filter(Boolean).map((slug) => ({ slug })) };
    *   },
    * };
    * ```
@@ -634,6 +635,8 @@ export {
 };
 
 export { directory, type DirectoryOptions } from "./directory";
+
+export { file, type FileOptions } from "./file";
 
 export { type FileModule, fileModule, type Module } from "./module";
 
