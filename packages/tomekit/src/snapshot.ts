@@ -22,7 +22,6 @@ type Input =
 /** What a build replays when none of its inputs changed. */
 interface Snapshot {
   documents: number;
-  /** The build's `images`. */
   images: string[];
   inputs: Input[];
   key: string;

@@ -81,7 +81,6 @@ function isEncodedFields(value: Encoded): value is EncodedFields {
   return isPlainObject(value);
 }
 
-/** Whether an `i` tag's items are an image's path and its fields. */
 function isImageItems([file, fields, ...rest]: EncodedList): boolean {
   return (
     rest.length === 0 &&

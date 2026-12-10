@@ -103,7 +103,6 @@ export declare const collections: {
 `;
 }
 
-/** Every image the collections' documents import, relative to the root, sorted and once each. */
 function imagesOf(collections: readonly ModuleCollection[]): string[] {
   const images = collections.flatMap(({ serialized }) =>
     serialized.flatMap((item) => ("images" in item ? item.images : []))

@@ -19,7 +19,6 @@ function nextResolve(specifier: string): ResolveFnOutput {
   return { url: new URL(specifier, "file:///app/").href };
 }
 
-// Stands in for Node's own loader: every module's source names its URL.
 function nextLoad(url: string): LoadFnOutput {
   return { format: "module", source: `export default ${JSON.stringify(url)};` };
 }

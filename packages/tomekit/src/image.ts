@@ -63,12 +63,10 @@ function isImage(value: unknown): value is PathedImage {
   );
 }
 
-/** The image's file, relative to the project root. */
 function imagePathOf(image: PathedImage): string {
   return image[IMAGE_PATH];
 }
 
-/** `fields` marked as the image at `file`, eg as read back from the cache. */
 function withImagePath<TFields extends object>(
   fields: TFields,
   file: string

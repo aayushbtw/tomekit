@@ -216,7 +216,6 @@ export default defineConfig({
 });
 `;
 
-// Counts transform runs, like \`transforming\`.
 const imaging = `
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};

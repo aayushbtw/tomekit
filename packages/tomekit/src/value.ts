@@ -211,7 +211,6 @@ function assertValueAt(
   }
 }
 
-/** The keys down to the first string equal to `text`, list indexes as strings, or `undefined` when none is. */
 function keysOfString(value: ContentValue, text: string): string[] | undefined {
   if (value === text) {
     return [];

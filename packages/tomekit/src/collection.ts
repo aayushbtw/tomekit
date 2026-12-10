@@ -453,7 +453,6 @@ function failure(
   };
 }
 
-/** Where the entry's raw metadata holds the path an `image()` call failed on, eg `cover: ./cover.jpg`. */
 function imagePosition(
   cause: unknown,
   metadata: ContentValue,

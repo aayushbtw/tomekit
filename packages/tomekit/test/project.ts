@@ -65,7 +65,6 @@ function png(width: number, height: number): Uint8Array {
 // Start of image, then a baseline frame header.
 const JPEG_START = [0xff, 0xd8, 0xff, 0xc0];
 
-/** The start of a JPEG file: a frame header right after the start marker. */
 function jpeg(width: number, height: number): Uint8Array {
   return Uint8Array.from([
     ...JPEG_START,
