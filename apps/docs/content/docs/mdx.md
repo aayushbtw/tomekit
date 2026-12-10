@@ -141,7 +141,7 @@ export default defineConfig({
 
 ## Caching
 
-`cached` from `tomekit/vite` wraps one plugin and keeps what its `transform` returns for each file in `.tomekit/cache/plugins`. The next `vite build` or dev server reuses a file's result instead of compiling it again. The plugin's other hooks run as before.
+`cached` from `tomekit/vite` wraps one plugin and keeps what its `transform` returns for each file in `.tomekit/cache/plugins`, in `tomekit()`'s `root` when the config sets one. The next `vite build` or dev server reuses a file's result instead of compiling it again. The plugin's other hooks run as before.
 
 A result is reused only while all of these stay the same:
 

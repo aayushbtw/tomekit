@@ -780,6 +780,37 @@ export default defineConfig({
     );
   });
 
+  it("reads the config and content from root and writes .tomekit there, when Vite's root is a subfolder", async () => {
+    const project = await createProject({
+      "app/src/main.ts":
+        'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
+      "content/posts/hello.md": HELLO,
+      "tomekit.blog.ts": config,
+    });
+    const output = await build({
+      build: {
+        rolldownOptions: { input: "src/main.ts" },
+        ssr: true,
+        write: false,
+      },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [tomekit({ config: "tomekit.blog.ts", root: ".." })],
+      root: path.join(project.root, "app"),
+    });
+
+    const code = [output]
+      .flat()
+      .flatMap((result) => ("output" in result ? result.output : []))
+      .map((chunk) => ("code" in chunk ? chunk.code : ""))
+      .join("\n");
+
+    expect(code).toContain("content/posts/hello.md");
+    await expect(
+      readFile(path.join(project.root, ".tomekit", "content.d.ts"), "utf-8")
+    ).resolves.toContain('  "posts": "hello";');
+  });
+
   it("fails on broken content even when nothing imports it", async () => {
     const project = await createProject({
       "content/posts/a.md": "---\ntitle: A\n---\n",

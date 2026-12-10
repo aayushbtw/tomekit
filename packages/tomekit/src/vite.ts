@@ -4,6 +4,7 @@ import type { ErrorPayload, Logger, Plugin, ViteDevServer } from "vite";
 
 import { ContentBuilder, MODULE_ID, MODULES_ID } from "./builder";
 import type { Build } from "./builder";
+import type { TomekitApi } from "./cached";
 import { BrokenContentError, PluginNotReadyError } from "./errors";
 import type { ContentError } from "./errors";
 import { OUTPUT } from "./generate";
@@ -14,11 +15,25 @@ const RESOLVED_ID = `\0${MODULE_ID}`;
 /** Options for the {@link tomekit} Vite plugin. */
 interface TomekitOptions {
   /**
-   * Path to the config file, relative to the Vite root.
+   * Path to the config file, relative to `root`.
    *
    * @default "tomekit.config.ts"
    */
   config?: "tomekit.config.ts" | (string & Record<never, never>);
+  /**
+   * The folder that holds the config, the content and `.tomekit`, relative to the Vite root.
+   *
+   * @default the Vite root
+   *
+   * @example
+   * ```ts
+   * // nuxt.config.ts, where Nuxt sets the Vite root to `app/`
+   * import { tomekit } from "tomekit/vite";
+   *
+   * export default defineNuxtConfig({ vite: { plugins: [tomekit({ root: ".." })] } });
+   * ```
+   */
+  root?: string;
 }
 
 /**
@@ -39,6 +54,7 @@ interface TomekitOptions {
  */
 function tomekit({
   config = "tomekit.config.ts",
+  root: rootOption = ".",
 }: TomekitOptions = {}): Plugin {
   // Hook context lives in closure variables, the usual plugin shape. Content state belongs in ContentBuilder.
   let builder: ContentBuilder | undefined;
@@ -183,7 +199,13 @@ function tomekit({
     }
   }
 
+  const api: TomekitApi = {
+    root: (viteRoot) => path.resolve(viteRoot, rootOption),
+  };
+
   return {
+    api,
+
     // Loads content up front, so types exist and errors show before anything
     // imports it. A build fails here; dev logs the error and keeps serving.
     async buildStart() {
@@ -208,7 +230,8 @@ function tomekit({
     },
 
     configResolved(resolved) {
-      ({ logger, root } = resolved);
+      ({ logger } = resolved);
+      root = api.root(resolved.root);
       builder = new ContentBuilder({
         configPath: path.resolve(root, config),
         dev: resolved.command === "serve",

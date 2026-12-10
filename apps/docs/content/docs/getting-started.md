@@ -56,6 +56,8 @@ export default defineConfig({
 });
 ```
 
+tomekit reads `tomekit.config.ts` and `content/`, and writes `.tomekit`, in Vite's root. If they live in another folder, eg because Nuxt sets Vite's root to `app/` or a monorepo keeps content elsewhere, pass that folder as `root`, relative to Vite's root: `tomekit({ root: ".." })`.
+
 ### 3. Add the types path
 
 tomekit writes the generated module and its types to `.tomekit`. Point `tomekit/content*` at it in `tsconfig.json`, and add `.tomekit` to `.gitignore`:

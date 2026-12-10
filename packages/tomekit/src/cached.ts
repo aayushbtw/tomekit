@@ -44,6 +44,26 @@ const CACHE_OFF_REASONS: Record<CacheOffReason, string> = {
     "the options passed to Vite can't be written as JSON to compare between runs",
 };
 
+/** The `api` of the `tomekit` plugin. */
+interface TomekitApi {
+  root(viteRoot: string): string;
+}
+
+function isTomekitApi(api: unknown): api is TomekitApi {
+  return isObject(api) && "root" in api && isFunction(api.root);
+}
+
+/** Read from `config.plugins`, so the result is the same whichever plugin comes first. */
+function rootOf(config: ResolvedConfig): string {
+  for (const plugin of config.plugins) {
+    if (plugin.name === "tomekit" && isTomekitApi(plugin.api)) {
+      return plugin.api.root(config.root);
+    }
+  }
+
+  return config.root;
+}
+
 function isMember<TContext extends object>(
   context: TContext,
   property: PropertyKey
@@ -190,7 +210,7 @@ function cached(input: Plugin | { name: string }): Plugin {
       return "unreadable-inline-config";
     }
 
-    const code = await codeOf(config.root);
+    const code = await codeOf(rootOf(config));
 
     if (code === undefined) {
       return "no-lockfile";
@@ -222,7 +242,7 @@ function cached(input: Plugin | { name: string }): Plugin {
         environment: environment.name,
         mode: config.mode,
         plugin: name,
-        root: config.root,
+        root: rootOf(config),
       },
       parts
     );
@@ -274,7 +294,7 @@ function cached(input: Plugin | { name: string }): Plugin {
           throw new DuplicateCachedPluginError(name);
         }
 
-        void codeOf(config.root);
+        void codeOf(rootOf(config));
         await configResolved?.handler.call(this, config);
       },
     },
@@ -329,4 +349,4 @@ function cached(input: Plugin | { name: string }): Plugin {
   return wrapped;
 }
 
-export { cached };
+export { cached, type TomekitApi };

@@ -10,7 +10,7 @@ import {
   DuplicateCachedPluginError,
   UncacheablePluginError,
 } from "../src/errors";
-import { createProject } from "./project";
+import { createProject, SOURCE } from "./project";
 
 const VITE = JSON.stringify(
   path.join(import.meta.dirname, "..", "src", "vite.ts")
@@ -239,6 +239,62 @@ describe("cached()", () => {
       'the transform of content/meta.mdx returned "meta"'
     );
   });
+
+  it.each([
+    ["before", 'cached(upper()), tomekit({ root: ".." })'],
+    ["after", 'tomekit({ root: ".." }), cached(upper())'],
+  ])(
+    "keeps results in the .tomekit of tomekit's root, listed %s tomekit()",
+    async (_order, plugins) => {
+      const { root } = await createApp({
+        "app/src/main.js":
+          'import a from "../../content/a.mdx";\nexport default [a];\n',
+        "app/vite.config.ts": `
+import { cached, tomekit } from ${VITE};
+
+const upper = () => ({
+  enforce: "pre",
+  name: "upper",
+  transform(code, id) {
+    if (!id.endsWith(".mdx")) {
+      return undefined;
+    }
+
+    globalThis.cachedRuns = (globalThis.cachedRuns ?? 0) + 1;
+    return "export default " + JSON.stringify(code) + ";\\n";
+  },
+});
+
+export default { plugins: [${plugins}] };
+`,
+        "tomekit.config.ts": `
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    pages: {
+      loader: { load: () => ({ entries: [{ body: "", slug: "a" }] }) },
+      schema: z.object({}),
+    },
+  },
+});
+`,
+      });
+      const app = path.join(root, "app");
+
+      await buildApp(app);
+      await buildApp(app);
+
+      expect(runs()).toBe(1);
+      await expect(
+        access(path.join(root, ".tomekit/cache/plugins"))
+      ).resolves.toBeUndefined();
+      await expect(access(path.join(app, ".tomekit"))).rejects.toThrow(
+        "ENOENT"
+      );
+    }
+  );
 
   it("fails at startup when two cached plugins share a name", async () => {
     const { root } = await createApp();
