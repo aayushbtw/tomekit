@@ -11,6 +11,7 @@ import { createProject } from "./project";
 
 async function project(files: Record<string, string>) {
   const created = await createProject(files);
+
   return created.root;
 }
 
@@ -52,6 +53,7 @@ async function loadTree(files: string[]) {
     // A Kelvin sign, which lowercases to `k`.
     [`content/posts/kelvin.${String.fromCodePoint(0x21_2a)}`]: "",
   });
+
   const folder = path.join(root, "content/posts");
 
   await symlink("a.md", path.join(folder, "link.md"));
@@ -310,6 +312,7 @@ describe(directory, () => {
       "content/posts/a.md": "---\ntitle: A\nslug: same\n---\n",
       "content/posts/b.md": "---\ntitle: B\nslug: same\n---\n",
     });
+
     const cache = new Map();
 
     await loadCollection("posts", posts, created.root, { cache, dev: true });
@@ -365,14 +368,18 @@ describe(directory, () => {
     const created = await createProject({
       "content/posts/a.md": "---\ntitle: A\n---\n",
     });
+
     const file = path.join(created.root, "content/posts/a.md");
     // Whole seconds, so setting it again restores it to the nanosecond.
     await utimes(file, 1000, 1000);
+
     const loaded = await loadCollection("posts", posts, created.root, {
       dev: true,
     });
+
     await created.write({ "content/posts/a.md": "---\ntitle: B\n---\n" });
     await utimes(file, 1000, 1000);
+
     const reloaded = await loadCollection("posts", posts, created.root, {
       dev: true,
     });

@@ -98,12 +98,14 @@ const OUTSIDE = "../outside.md";
 const OUTSIDE_TEXT = "---\ntitle: Outside\n---\nOutside\n";
 const EMPTY = "so the collection is empty";
 const NO_MATCH = "!**/nomatch";
+
 // Whole seconds, so every write can restore it exactly and only ctime moves.
 const MTIME = 1000;
 const SEEDS = [20_261_207];
 const MAX_FILES = 8;
 const MAX_LINKS = 3;
 const MAX_STEPS = 4;
+
 // Stops symlink cycles, eg `sub/linkdir` → `sub`; deeper than any pattern of the grammar reaches.
 const MAX_DEPTH = 6;
 
@@ -118,6 +120,7 @@ const FOLDERS = [
   "sub/.e",
   "über",
 ] as const;
+
 const NAMES = [
   "a.md",
   "f.MD",
@@ -131,8 +134,10 @@ const NAMES = [
   "g.md",
   "x.md",
 ] as const;
+
 const LINK_FOLDERS = ["", "sub"] as const;
 const LINK_NAMES = ["link.md", "linkdir", "y.md", "lnk"] as const;
+
 // Relative to the collection folder.
 const LINK_TARGETS = [
   "a.md",
@@ -143,6 +148,7 @@ const LINK_TARGETS = [
   "nowhere.md",
   OUTSIDE,
 ] as const;
+
 const SEGMENTS = [
   "**",
   "*",
@@ -162,11 +168,14 @@ const SEGMENTS = [
   "notes",
   "über.md",
 ] as const;
+
 const SLUGS = ["none", "hello", "a/b"] as const;
 const ALL_SLUGS = [...SLUGS, "empty", "number"] as const;
 
 type Slug = (typeof ALL_SLUGS)[number];
+
 type Title = "A" | "B";
+
 type FilesOption = string | readonly string[] | undefined;
 
 const SLUG_LINES: Record<Slug, string> = {
@@ -1306,10 +1315,12 @@ interface PlacementPlan {
 
 function resolvePlacement(history: PlacementHistory): PlacementPlan {
   const first = history.patterns.map(patternText);
+
   const excludes = [
     ...first.filter((text) => text.startsWith("!")),
     ...(history.addNoMatch ? [NO_MATCH] : []),
   ];
+
   const second = first.filter((text) => !text.startsWith("!"));
 
   for (const [index, text] of excludes.entries()) {
@@ -1696,9 +1707,9 @@ oracleProperty<SelectionHistory, undefined, TreePlan>({
   model: () => undefined,
   owns: ["src/directory.ts#directory"],
   reached: (plan) => {
-    const entries = [...selected(plan)]
-      .filter(([, { child }]) => child.kind === "file" && child.readable)
-      .map(([at]) => at);
+    const entries = [...selected(plan)].flatMap(([at, { child }]) =>
+      child.kind === "file" && child.readable ? [at] : []
+    );
 
     return [
       ...(entries.some((at) => /^[A-Z]/u.test(at)) &&
@@ -1903,6 +1914,7 @@ function reloadCheck(observations: readonly Observation[]): Verdict {
   for (let index = 0; index < observations.length; index += 2) {
     const dev = observations[index];
     const fresh = observations[index + 1];
+
     const verdict = differs(
       dev?.checkpoint ?? "dev",
       LAW_RELOAD,

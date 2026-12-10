@@ -33,6 +33,33 @@ export default defineConfig({
         // `Record<never, never>` is the type-level "no fields" the collection types build on.
         rules: { "typescript/no-generated-empty-object-type": "off" },
       },
+      {
+        files: ["**/*.{test,spec}.{ts,tsx}"],
+        rules: {
+          // toBeTruthy/toBeFalsy accept any truthy/falsy value; assert the boolean.
+          "vitest/prefer-to-be-truthy": "off",
+          "vitest/prefer-to-be-falsy": "off",
+          "vitest/prefer-strict-boolean-matchers": "error",
+          // Vitest's expect(value, message).
+          "vitest/valid-expect": ["error", { maxArgs: 2 }],
+          // One behaviour may need many assertions (table-driven, end-state).
+          "vitest/max-expects": "off",
+          "vitest/consistent-test-it": [
+            "error",
+            { fn: "it", withinDescribe: "it" },
+          ],
+        },
+      },
+      {
+        // oxc#30960: this rule crashes oxlint 1.97 on `declare module`. Drop once vite-plus ships the fix.
+        files: [
+          "packages/tomekit/test/builder.test.ts",
+          "packages/tomekit/test/cached.test.ts",
+          "packages/tomekit/test/snapshot.test.ts",
+          "packages/tomekit/test/vite.test.ts",
+        ],
+        rules: { "anti-slop/require-readable-spacing": "off" },
+      },
     ],
     rules: {
       // The docs site renders TSDoc, whose `@remarks` isn't a JSDoc tag.

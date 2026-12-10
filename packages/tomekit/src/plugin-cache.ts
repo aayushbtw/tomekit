@@ -182,6 +182,7 @@ class PluginCache {
   /** Never rejects: a missing, unreadable, stale or badly shaped file reads as empty. */
   static async open(scope: CacheScope, parts: KeyParts): Promise<PluginCache> {
     const file = cacheFileOf(scope);
+
     const [key, text] = await Promise.all([
       keyOf(scope, parts),
       readFile(file, "utf-8").catch(() => undefined),
@@ -207,6 +208,7 @@ class PluginCache {
 
   get(id: string, code: string): TransformOutput {
     const relative = relativeId(this.#root, id);
+
     const stored =
       relative === undefined ? undefined : this.#results.get(relative);
 
@@ -242,6 +244,7 @@ class PluginCache {
     }
 
     const inputHash = hashOf([code]);
+
     const stored = isString(result)
       ? { code: result, inputHash }
       : storedOf(inputHash, code, result);
@@ -288,9 +291,11 @@ class PluginCache {
 
     if (!this.#pruned) {
       this.#pruned = true;
+
       const untouched = [...this.#results.keys()].filter(
         (relative) => !this.#touched.has(relative)
       );
+
       const present = await Promise.all(
         untouched.map(
           async (relative) =>
@@ -311,6 +316,7 @@ class PluginCache {
 
     // Cleared before writing, so a miss during the write marks the next save.
     this.#dirty = false;
+
     const contents: CacheFile = {
       key: this.#key,
       results: Object.fromEntries(this.#results),

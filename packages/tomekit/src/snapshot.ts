@@ -356,6 +356,7 @@ async function snapshotInputs({
   // Up to the closest folder with a lockfile, the one `codeKey` reads.
   for (const folder of foldersUp(root)) {
     const before = inputs.length;
+
     // Once per folder: `path.relative` costs more than the `lstat`.
     const base =
       folder === root ? "" : `${relativeTo(root, folder)}${path.sep}`;

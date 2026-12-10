@@ -40,6 +40,7 @@ async function setup(files: Record<string, string>) {
     "tomekit.config.ts": config,
     ...files,
   });
+
   return project;
 }
 

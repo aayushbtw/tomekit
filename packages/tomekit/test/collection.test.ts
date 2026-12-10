@@ -413,6 +413,7 @@ describe(loadCollection, () => {
 
   it("rebuilds an entry the loader changed in place", async () => {
     const metadata = { title: "A" };
+
     const changing = defineCollection({
       loader: loader([{ metadata, slug: "a" }]),
       schema,

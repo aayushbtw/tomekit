@@ -17,6 +17,7 @@ function pageHead({
     title === undefined
       ? `${site.name}: ${site.description.replace(/\.$/u, "")}`
       : `${title} | ${site.name}`;
+
   const url = new URL(pathname, site.url).href;
 
   return {

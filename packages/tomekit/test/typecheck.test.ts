@@ -75,6 +75,7 @@ async function typecheck(usage: string) {
     "tsconfig.json": tsconfig,
     "usage.ts": usage,
   });
+
   const server = await createServer({
     configFile: false,
     logLevel: "silent",

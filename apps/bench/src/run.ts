@@ -80,12 +80,14 @@ function columnsOf({ cold, dev, warm }: Row): number[] {
 
 function table(size: number, scenario: Scenario, rows: readonly Row[]): string {
   const values = rows.map(columnsOf);
+
   const best = COLUMNS.map((_, column) =>
     Math.min(...values.map((row) => row[column] ?? Number.POSITIVE_INFINITY))
   );
 
   const lines = rows.map((row, index) => {
     const { cold, dev, tool, warm } = row;
+
     const counts = new Set(
       [...cold, ...warm, ...dev].map((result) => result.documents)
     );
@@ -99,6 +101,7 @@ function table(size: number, scenario: Scenario, rows: readonly Row[]): string {
       (total, result) => total + (result.failures ?? 0),
       0
     );
+
     const failures = failed > 0 ? ` (${failed} failed imports)` : "";
 
     const cells = (values[index] ?? []).map((value, column) =>

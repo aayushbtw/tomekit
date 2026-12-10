@@ -24,6 +24,7 @@ async function build(): Promise<string> {
     "content/posts/hello.md": "---\ntitle: Hello\n---\n",
     "tomekit.config.ts": config,
   });
+
   const lines: string[] = [];
 
   function record(message: string) {

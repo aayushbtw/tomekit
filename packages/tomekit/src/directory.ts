@@ -293,6 +293,7 @@ function foundFiles(
 ): FoundFile[] {
   const folder = absolute.endsWith(path.sep) ? absolute : absolute + path.sep;
   const relative = path.relative(root, absolute);
+
   const prefix =
     relative === "" || relative.endsWith(path.sep)
       ? relative

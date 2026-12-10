@@ -8,13 +8,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const PACKAGE = path.join(REPO, "packages/tomekit");
+
 const ROOT =
   process.env.VERIFY_TOMEKIT_ROOT ?? path.join(os.tmpdir(), "verify-tomekit");
+
 const DIRS = {
   evidence: path.join(ROOT, "evidence"),
   pids: path.join(ROOT, "pids"),
   scratch: path.join(ROOT, "scratch"),
 };
+
 const COPY_SKIP = new Set([
   "node_modules",
   ".tomekit",
@@ -189,6 +192,7 @@ function scratch([example = ""]: string[]): void {
   });
 
   const tomekit = `tomekit@file:${PACKAGE}`;
+
   const install = spawnSync("vp", ["add", tomekit], {
     cwd: dir,
     encoding: "utf-8",
@@ -249,6 +253,7 @@ function run(args: string[]): void {
 
   ensureDirs();
   const started = Date.now();
+
   const result = spawnSync(cmd, cmdArgs, {
     cwd: dir,
     encoding: "utf-8",
@@ -270,6 +275,7 @@ function run(args: string[]): void {
     stderr: result.stderr,
     stdout: result.stdout,
   };
+
   const evidence = path.join(
     DIRS.evidence,
     `${stamp(label ?? path.basename(cmd))}.json`
@@ -319,6 +325,7 @@ async function devUrl(
 
 async function devStart([dirArg]: string[]): Promise<void> {
   const dir = requireDir(dirArg);
+
   // React Router apps start through their own CLI; the rest through Vite.
   const bin = ["react-router", "vite"]
     .map((name) => path.join(dir, "node_modules/.bin", name))
@@ -332,6 +339,7 @@ async function devStart([dirArg]: string[]): Promise<void> {
   const log = path.join(DIRS.evidence, `${stamp("dev")}.log`);
   // One append-mode fd for both streams, so stderr lines aren't overwritten by stdout.
   const output = fs.openSync(log, "a");
+
   const child = spawn(bin, ["dev"], {
     cwd: dir,
     detached: true,
@@ -373,6 +381,7 @@ async function devFetch(args: string[]): Promise<void> {
   }
 
   const html = await response.text();
+
   const evidence = path.join(
     DIRS.evidence,
     `${stamp(label ?? new URL(url).pathname)}.html`
@@ -450,6 +459,7 @@ async function waitGone(pids: number[], deadline: number): Promise<void> {
 async function cleanup(args: string[]): Promise<void> {
   const dryRun = args.includes("--dry-run");
   const ports = startedPorts();
+
   const scratchDirs = fs.existsSync(DIRS.scratch)
     ? fs.readdirSync(DIRS.scratch).map((dir) => path.join(DIRS.scratch, dir))
     : [];

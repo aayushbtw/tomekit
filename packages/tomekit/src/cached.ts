@@ -139,15 +139,19 @@ function cached(input: Plugin | { name: string }): Plugin {
   }
 
   const { name } = plugin;
+
   const buildEnd = isFunction(plugin.buildEnd)
     ? { handler: plugin.buildEnd }
     : plugin.buildEnd;
+
   const configResolved = isFunction(plugin.configResolved)
     ? { handler: plugin.configResolved }
     : plugin.configResolved;
+
   const transform = isFunction(plugin.transform)
     ? { handler: plugin.transform }
     : plugin.transform;
+
   // Keyed by the environment object, not its name: one plugin object can serve several builds.
   const caches = new Map<Environment, Promise<PluginCache | undefined>>();
   const codeKeys = new Map<string, Promise<string | undefined>>();
@@ -290,13 +294,16 @@ function cached(input: Plugin | { name: string }): Plugin {
         }
 
         const reads: string[] = [];
+
         const result = await transform.handler.call(
           guarded(this, reads),
           code,
           id,
           options
         );
+
         const [member] = reads;
+
         const reason =
           member === undefined ? cache.set(id, code, result) : { member };
 

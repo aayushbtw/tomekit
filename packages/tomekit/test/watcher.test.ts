@@ -12,12 +12,14 @@ describe(FileWatcher, () => {
       "content/drafts/a.md": "",
       "content/posts/a.md": "",
     });
+
     const content = path.join(project.root, "content");
     const reported: string[] = [];
 
     const watcher = new FileWatcher((files) => {
       reported.push(...files);
     });
+
     onTestFinished(() => {
       watcher.close();
     });

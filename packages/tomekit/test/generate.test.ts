@@ -8,6 +8,7 @@ import { createProject } from "./project";
 
 async function project() {
   const created = await createProject({});
+
   return created.root;
 }
 
