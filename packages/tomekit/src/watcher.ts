@@ -1,9 +1,8 @@
-import { existsSync, statSync, watch } from "node:fs";
+import { statSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import path from "node:path";
 
 import type { WatchTarget } from "./builder";
-import { isMissing } from "./directory";
 
 /** Collects changes this long before reporting them, so a save that touches several files rebuilds once. */
 const SETTLE_MS = 5;
@@ -30,13 +29,66 @@ function ignored(
   );
 }
 
-function closestExistingFolder(file: string): string {
-  const parent = path.dirname(file);
+function contains(folder: string, file: string): boolean {
+  const relative = path.relative(folder, file);
 
-  return parent === file ||
-    (existsSync(parent) && statSync(parent).isDirectory())
-    ? parent
-    : closestExistingFolder(parent);
+  return !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+interface Found {
+  folder: boolean;
+  path: string;
+}
+
+function nearestExisting(file: string): Found {
+  try {
+    return { folder: statSync(file).isDirectory(), path: file };
+  } catch {
+    return { folder: true, path: nearestExisting(path.dirname(file)).path };
+  }
+}
+
+interface Watch {
+  folder: string;
+  ignore?: (name: string) => boolean;
+  recursive: boolean;
+}
+
+function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
+  const found = nearestExisting(target);
+  const patterns = JSON.stringify(ignore);
+
+  if (found.path !== target) {
+    return [
+      `missing:${found.path}:${target}:${patterns}`,
+      {
+        folder: found.path,
+        ignore: (name) => {
+          const file = path.join(found.path, name);
+
+          return contains(target, file)
+            ? ignored(target, path.relative(target, file), ignore)
+            : !contains(file, target);
+        },
+        recursive: true,
+      },
+    ];
+  }
+
+  if (!found.folder) {
+    const folder = path.dirname(target);
+
+    return [`file:${folder}`, { folder, recursive: false }];
+  }
+
+  return [
+    `folder:${target}:${patterns}`,
+    {
+      folder: target,
+      ignore: (name) => ignored(target, name, ignore),
+      recursive: true,
+    },
+  ];
 }
 
 /**
@@ -45,67 +97,23 @@ function closestExistingFolder(file: string): string {
  * folder, so an editor that replaces the file on save is still seen.
  */
 class FileWatcher {
-  readonly #onChange: (files: readonly string[]) => void;
-  /** Keyed by folder, plus whether it is watched recursively. */
+  readonly #onChange: (files: readonly string[]) => Promise<void> | void;
   readonly #watchers = new Map<string, FSWatcher>();
   readonly #changed = new Set<string>();
-  #targets: readonly WatchTarget[] = [];
-  #missing = new Set<string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #reporting = false;
+  #closed = false;
 
-  constructor(onChange: (files: readonly string[]) => void) {
+  constructor(onChange: (files: readonly string[]) => Promise<void> | void) {
     this.#onChange = onChange;
   }
 
-  /** Watches exactly these targets from now on, eg a builder's `watchTargets` after each build. */
   watch(targets: readonly WatchTarget[]) {
-    for (const file of this.#sync(targets)) {
-      this.#add(file);
+    if (this.#closed) {
+      return;
     }
-  }
 
-  #sync(targets: readonly WatchTarget[]): string[] {
-    const missing = new Set<string>();
-    const appeared: string[] = [];
-
-    const wanted = new Map<
-      string,
-      { folder: string; ignore: readonly string[]; recursive: boolean }
-    >();
-
-    for (const { ignore, path: file } of targets) {
-      let folder: boolean;
-
-      try {
-        folder = statSync(file).isDirectory();
-      } catch (error) {
-        if (isMissing(error)) {
-          missing.add(file);
-          const parent = closestExistingFolder(file);
-          wanted.set(`false:${parent}:[]`, {
-            folder: parent,
-            ignore: [],
-            recursive: false,
-          });
-        }
-
-        continue;
-      }
-
-      // A file created with its folder can land before the folder is watched.
-      if (this.#missing.has(file)) {
-        appeared.push(file);
-      }
-
-      const target = folder ? file : path.dirname(file);
-
-      // With `ignore`, so a change to the patterns starts a watcher that skips the new set.
-      wanted.set(`${folder}:${target}:${JSON.stringify(ignore)}`, {
-        folder: target,
-        ignore: folder ? ignore : [],
-        recursive: folder,
-      });
-    }
+    const wanted = new Map(targets.map((target) => watchOf(target)));
 
     for (const [key, watcher] of this.#watchers) {
       if (!wanted.has(key)) {
@@ -120,13 +128,8 @@ class FileWatcher {
           key,
           watch(
             folder,
-            {
-              // On Linux, Node doesn't watch an ignored folder at all, eg `node_modules`.
-              ignore: recursive
-                ? (name) => ignored(folder, name, ignore)
-                : undefined,
-              recursive,
-            },
+            // On Linux, Node doesn't watch an ignored folder at all, eg `node_modules`.
+            { ignore, recursive },
             (_event, name) => {
               this.#add(name === null ? folder : path.join(folder, name));
             }
@@ -134,15 +137,12 @@ class FileWatcher {
         );
       }
     }
-
-    this.#targets = targets;
-    this.#missing = missing;
-
-    return appeared;
   }
 
   close() {
+    this.#closed = true;
     clearTimeout(this.#timer);
+    this.#changed.clear();
 
     for (const watcher of this.#watchers.values()) {
       watcher.close();
@@ -155,17 +155,26 @@ class FileWatcher {
     this.#changed.add(file);
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      if (this.#missing.size > 0) {
-        for (const appeared of this.#sync(this.#targets)) {
-          this.#changed.add(appeared);
-        }
-      }
-
-      const files = [...this.#changed];
-      this.#changed.clear();
-      this.#onChange(files);
+      void this.#report();
     }, SETTLE_MS);
+  }
+
+  async #report() {
+    if (this.#reporting || this.#closed || this.#changed.size === 0) {
+      return;
+    }
+
+    const files = [...this.#changed];
+    this.#changed.clear();
+    this.#reporting = true;
+
+    try {
+      await this.#onChange(files);
+    } finally {
+      this.#reporting = false;
+      void this.#report();
+    }
   }
 }
 
-export { FileWatcher, ignored };
+export { contains, FileWatcher, ignored };

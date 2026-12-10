@@ -112,8 +112,6 @@ function tomekit({
     const build = await builder.load();
     latestErrors = build.errors;
     latestCode = build.code;
-    // After every build, since a `load` can watch different files than the last one.
-    watcher?.watch(builder.watchTargets);
 
     if (!reported.has(build)) {
       reported.add(build);
@@ -213,6 +211,9 @@ function tomekit({
       builder = new ContentBuilder({
         configPath: path.resolve(root, config),
         dev: resolved.command === "serve",
+        onWatch: (targets) => {
+          watcher?.watch(targets);
+        },
         rebuilds: resolved.command === "serve" || resolved.build.watch !== null,
         root,
       });
@@ -220,8 +221,8 @@ function tomekit({
 
     configureServer(dev) {
       server = dev;
-      watcher = new FileWatcher((files) => {
-        void reload(dev, files);
+      watcher = new FileWatcher(async (files) => {
+        await reload(dev, files);
       });
       dev.environments.client.hot.on("vite:client:connect", (_data, client) => {
         const payload = errorPayload(latestErrors);
@@ -265,6 +266,12 @@ function tomekit({
     },
 
     name: "tomekit",
+
+    watchChange(id) {
+      if (server === undefined) {
+        builder?.changed(id);
+      }
+    },
 
     // `tomekit/content-modules` is the generated file itself, so its imports of
     // content files resolve relative to it, and Vite watches it like any file.

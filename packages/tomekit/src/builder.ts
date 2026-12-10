@@ -34,6 +34,7 @@ import {
 } from "./snapshot";
 import type { Input } from "./snapshot";
 import { isPlainObject } from "./value";
+import { contains } from "./watcher";
 
 const MODULE_ID = "tomekit/content";
 
@@ -81,6 +82,7 @@ interface BuilderOptions {
   configPath: string;
   /** Whether content rebuilds on change for development, in the Vite dev server or `tomekit watch`. Passed to loaders and transforms. */
   dev: boolean;
+  onWatch?: (targets: WatchTarget[]) => void;
   /** Whether this builder builds more than once, in dev, `vite build --watch` or `tomekit watch`, so caching entries in memory pays off without a cache on disk. One that doesn't replays the last build's snapshot when nothing changed. */
   rebuilds: boolean;
   root: string;
@@ -100,10 +102,15 @@ function globBase(pattern: string): string {
   return (wildcard === -1 ? segments : segments.slice(0, wildcard)).join("/");
 }
 
+function isGlobBaseOrAbove(folder: string, pattern: string): boolean {
+  return contains(folder, globBase(pattern));
+}
+
 function matches(file: string, { exclude, include }: WatchGroup): boolean {
   return (
-    include.some((pattern) => path.matchesGlob(file, pattern)) &&
-    !exclude.some((pattern) => path.matchesGlob(file, pattern))
+    (include.some((pattern) => path.matchesGlob(file, pattern)) &&
+      !exclude.some((pattern) => path.matchesGlob(file, pattern))) ||
+    include.some((pattern) => isGlobBaseOrAbove(file, pattern))
   );
 }
 
@@ -203,22 +210,13 @@ class ContentBuilder {
     return [...targets].map(([target, ignore]) => ({ ignore, path: target }));
   }
 
-  /**
-   * The current build, shared by every caller until a change. A build that
-   * rejects, eg on a broken config, is retried by the next call.
-   */
   async load(): Promise<Build> {
-    this.#build ??= this.#replayOrRun();
-    const build = this.#build;
+    this.#notifyWatch();
 
     try {
-      return await build;
-    } catch (error) {
-      if (this.#build === build) {
-        this.#build = undefined;
-      }
-
-      throw error;
+      return await this.#currentBuild();
+    } finally {
+      this.#notifyWatch();
     }
   }
 
@@ -260,6 +258,30 @@ class ContentBuilder {
     return true;
   }
 
+  async #currentBuild(): Promise<Build> {
+    this.#build ??= this.#replayOrRun();
+    const build = this.#build;
+    let result: Build;
+
+    try {
+      result = await build;
+    } catch (error) {
+      if (this.#build !== build) {
+        return await this.#currentBuild();
+      }
+
+      this.#build = undefined;
+
+      throw error;
+    }
+
+    return this.#build === build ? result : await this.#currentBuild();
+  }
+
+  #notifyWatch() {
+    this.#options.onWatch?.(this.watchTargets);
+  }
+
   async #importConfig(): Promise<Config> {
     const { configPath, root } = this.#options;
     // Needs no config, so it runs while the config imports.
@@ -280,6 +302,7 @@ class ContentBuilder {
     this.#dependencies = result.dependencies.map((file) =>
       path.resolve(root, file)
     );
+    this.#notifyWatch();
     const config = result.module.default;
 
     if (!isConfig(config)) {
@@ -321,7 +344,7 @@ class ContentBuilder {
     profile: Profile | undefined,
     snapshot: SnapshotStart | undefined
   ): Promise<Build> {
-    const { configPath, dev, root } = this.#options;
+    const { configPath, dev, rebuilds, root } = this.#options;
     this.#config ??= this.#importConfig();
     const imported = this.#config;
     let config: Config;
@@ -365,8 +388,12 @@ class ContentBuilder {
           (await loadCollection(name, collection, root, {
             cache,
             dev,
+            onWatch: () => {
+              this.#notifyWatch();
+            },
             profile,
             readFiles,
+            rebuilds,
             watched,
           }));
 
@@ -425,9 +452,15 @@ class ContentBuilder {
       ...references.errors,
     ];
 
-    const modules = collections.flatMap(({ documents }) =>
-      documents.flatMap(({ module }) => (module === undefined ? [] : [module]))
-    );
+    const modules = [
+      ...new Set(
+        collections.flatMap(({ documents }) =>
+          documents.flatMap(({ module }) =>
+            module === undefined ? [] : [module]
+          )
+        )
+      ),
+    ];
 
     // Started here, so its folders are listed while the module is generated and written.
     const inputs = this.#snapshotInputs(snapshot, config, {
@@ -478,13 +511,12 @@ class ContentBuilder {
       }
     }
 
-    if (!this.#checkedTsconfig) {
-      this.#checkedTsconfig = true;
-      const warning = await this.#checkTsconfig();
+    const tsconfigWarning = current
+      ? await this.#firstTsconfigWarning()
+      : undefined;
 
-      if (warning !== undefined) {
-        warnings.push(warning);
-      }
+    if (tsconfigWarning !== undefined) {
+      warnings.push(tsconfigWarning);
     }
 
     const documents = collections.reduce(
@@ -698,7 +730,12 @@ class ContentBuilder {
   }
 
   /** A warning when the root tsconfig does not map `tomekit/content` to the generated types. */
-  async #checkTsconfig(): Promise<string | undefined> {
+  async #firstTsconfigWarning(): Promise<string | undefined> {
+    if (this.#checkedTsconfig) {
+      return undefined;
+    }
+
+    this.#checkedTsconfig = true;
     const { root } = this.#options;
     let source: string;
 
@@ -723,6 +760,7 @@ class ContentBuilder {
 
 export {
   type Build,
+  type BuilderOptions,
   ContentBuilder,
   MODULE_ID,
   MODULES_ID,

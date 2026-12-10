@@ -1,7 +1,7 @@
 /*
  * This oracle owns what `directory(folder, { files }).load(context)` returns:
  * which files become entries, issues or the empty warning, their slugs and
- * order, and the same result again on every dev reload. It owns
+ * order, and the same result again on every reload. It owns
  * `src/directory.ts#directory`.
  *
  * ```ts
@@ -10,7 +10,7 @@
  * // → the same result wherever "!drafts/**" sits in the list
  * // → slug: frontmatter `slug`, else "guides/setup" for guides/setup.md
  * // → entries in file path order: "B.md" before "a.md" before "sub/g.md"
- * // → a dev reload equal to a fresh load, after any edit
+ * // → a reload equal to a fresh load, after any edit
  * ```
  *
  * Why does `**\/*.md` skip `.hid/g.md` and `linkdir/g.md`, a symlink to
@@ -23,7 +23,7 @@
  * other list goes through `fs.glob`, so the two must agree. The `!` patterns
  * are matched per file, apart from the includes, and only `folder/**` makes
  * `fs.glob` skip a folder. The parse cache lets a
- * dev load reuse a file's last result while its size, mtime and ctime match.
+ * rebuilding load reuse a file's last result while its size, mtime and ctime match.
  *
  * Selection: for every tree and pattern list, the entries are exactly the
  * files whose path inside the folder matches some include and no `!` pattern,
@@ -38,10 +38,10 @@
  * frontmatter `slug` when it is a non-empty string, else the path inside the
  * folder without its last extension (collections.md, the `directory` JSDoc).
  * Order: code-unit order of that path, extension included. Decision by Aayush
- * (GitHub aayushbtw), 2026-12-07: file path order, not a display order. Dev
- * reload: after every sequence of writes, deletes, renames and symlink
- * retargets, one dev loader returns what a fresh load does, including an edit
- * that keeps size and mtime (the dev reload tests in directory.test.ts).
+ * (GitHub aayushbtw), 2026-12-07: file path order, not a display order.
+ * Reload: after every sequence of writes, deletes, renames and symlink
+ * retargets, one rebuilding loader returns what a fresh load does, including an edit
+ * that keeps size and mtime (the reload tests in directory.test.ts).
  *
  * The model is a small glob matcher over the plan's tree, written from the
  * rules above, not from `fs.glob`: `**` and `*` skip dot names, only a literal
@@ -50,7 +50,7 @@
  * nothing, unreadable files, extension case variants and a folder named
  * `!drafts`, and pattern lists from a segment grammar. Constructed histories
  * enter each boundary. Order,
- * `!` placement and dev reload are relations, checked on the loads themselves.
+ * `!` placement and reload are relations, checked on the loads themselves.
  *
  * Limits: patterns use `**`, `*` with a `.` prefix or an extension suffix, and
  * literal names; no braces, `?`, classes, extglobs, trailing `/` or `..`.
@@ -64,7 +64,7 @@
  * paths built for the root itself or a folder outside it, and a folder that
  * can be listed but not searched, the one place the symlink check changes a
  * result, are not judged. The empty warning's text and file count, issue
- * messages and causes, and parse issues are judged only by the dev reload law,
+ * messages and causes, and parse issues are judged only by the reload law,
  * which compares loads that share them. `watch()`'s arguments, the
  * `STABLE_ENTRIES` and `REPLAYABLE` markers and the profile serve the builder,
  * and no law here states them. The walk, the `folder/**` skip and the parse
@@ -91,7 +91,7 @@ import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation, Verdict } from "@tanstack/oracles";
 import * as fc from "fast-check";
 
-import { directory } from "../src/directory";
+import { directory, REBUILDS } from "../src/directory";
 import type { Entry, FileInfo, LoadResult } from "../src/index";
 import { isObject, isString } from "../src/kind";
 
@@ -193,7 +193,7 @@ const LAW_SELECTION = "selection";
 const LAW_PLACEMENT = "! placement";
 const LAW_SLUG = "slug";
 const LAW_ORDER = "order";
-const LAW_RELOAD = "dev reload";
+const LAW_RELOAD = "reload";
 
 interface FileSpec {
   folder: string;
@@ -949,17 +949,22 @@ function loaderFor(files: FilesOption) {
   return directory(FOLDER, files === undefined ? {} : { files });
 }
 
+/** `rebuilds` marks the context the way a builder that loads again does, which turns on the parse cache. */
 async function load(
   root: string,
   loader: ReturnType<typeof loaderFor>,
-  dev = false
+  rebuilds = false
 ): Promise<LoadResult<FileInfo>> {
-  return await loader.load({
+  const context = {
     collection: "posts",
-    dev,
+    dev: false,
     root,
     watch: ignoreWatch,
-  });
+  };
+
+  return await loader.load(
+    rebuilds ? Object.assign(context, { [REBUILDS]: true }) : context
+  );
 }
 
 function failure(cause: unknown): Failure {
@@ -1848,10 +1853,10 @@ async function apply(folder: string, operation: Operation): Promise<void> {
 async function reloadLoad(
   root: string,
   loader: ReturnType<typeof loaderFor>,
-  dev: boolean
+  rebuilds: boolean
 ): Promise<Failure | LoadView> {
   try {
-    const result = await load(root, loader, dev);
+    const result = await load(root, loader, rebuilds);
 
     return {
       entries: result.entries.map(({ body, file: info, metadata, slug }) => ({
@@ -2056,9 +2061,9 @@ oracleProperty<ReloadHistory, undefined, ReloadPlan>({
     authority:
       'directory.test.ts, "reuses an unchanged file\'s document after another file changes" and "reloads a file edited without changing its size or mtime".',
     limits:
-      "Compares a dev load with a fresh load after each step, so it says nothing about which files load: the selection law owns that. Steps change files and symlinks, not folders or permissions on their own; a write makes an unreadable file readable. Which files a reload reads again, and whether it reuses an unchanged file's entry, is not judged. A read error that clears while the file's size and times stay the same, eg `EMFILE`, can't be made on a real disk, so whether the parse cache keeps one is not judged.",
+      "Compares a rebuilding load with a fresh load after each step, so it says nothing about which files load: the selection law owns that. Steps change files and symlinks, not folders or permissions on their own; a write makes an unreadable file readable. Which files a reload reads again, and whether it reuses an unchanged file's entry, is not judged. A read error that clears while the file's size and times stay the same, eg `EMFILE`, can't be made on a real disk, so whether the parse cache keeps one is not judged.",
     statement:
-      "For every sequence of writes, deletes, renames and symlink retargets, a dev load (one loader, `dev: true`) returns the same entries, issues and warnings as a fresh non-dev load.",
+      "For every sequence of writes, deletes, renames and symlink retargets, a rebuilding load (one loader, its context marked the way a builder that loads again marks it) returns the same entries, issues and warnings as a fresh load. Issue #7 moved the parse cache from `dev` to rebuilding, so `vite build --watch` reuses it too.",
   },
   model: () => undefined,
   owns: ["src/directory.ts#directory"],

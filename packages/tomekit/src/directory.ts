@@ -2,7 +2,7 @@ import type { Dirent } from "node:fs";
 import { glob, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-import type { Entry, FileInfo, Loader, LoadIssue } from "./index";
+import type { Entry, FileInfo, Loader, LoadContext, LoadIssue } from "./index";
 import { isString } from "./kind";
 import { formatOf, parse } from "./parse";
 import type { LocatedEntry } from "./parse";
@@ -27,6 +27,12 @@ const REPLAYABLE = Symbol.for("tomekit.replayable");
 
 function isReplayable(load: Loader["load"]): boolean {
   return REPLAYABLE in load;
+}
+
+const REBUILDS = Symbol.for("tomekit.rebuilds");
+
+function rebuilds(context: LoadContext): boolean {
+  return REBUILDS in context;
 }
 
 /** `..`, or an absolute path at the start of the pattern or of a brace or extglob alternative, which `glob` reads outside the folder while `watch` joins it onto the folder. */
@@ -454,7 +460,7 @@ function directory(
 
   const loader: Loader<FileInfo> = {
     async load(context) {
-      const { collection, dev, root, watch } = context;
+      const { collection, root, watch } = context;
       const profile = isProfiled(context) ? context[PROFILE] : undefined;
 
       // Before any early return, so creating a missing folder still reruns `load`.
@@ -492,8 +498,7 @@ function directory(
 
       const located = foundFiles(absolute, root, found);
 
-      // Only dev loads again: `vite build --watch` never reruns `load`. Gate on rebuilding once it does.
-      const results = dev
+      const results = rebuilds(context)
         ? await cache.results(root, located, profile)
         : await Promise.all(
             located.map(async (file) => await read(file, slug, profile))
@@ -542,4 +547,5 @@ export {
   isMissing,
   isReplayable,
   markBuiltIn,
+  REBUILDS,
 };

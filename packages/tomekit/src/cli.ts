@@ -2,7 +2,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { ContentBuilder, OUTPUT } from "./builder";
-import type { Build } from "./builder";
+import type { Build, BuilderOptions } from "./builder";
 import { BrokenContentError } from "./errors";
 import { FileWatcher } from "./watcher";
 
@@ -68,28 +68,29 @@ async function buildOnce(builder: ContentBuilder, logger: CliLogger) {
 }
 
 async function watch(
-  builder: ContentBuilder,
+  options: BuilderOptions,
   { logger, signal }: CliOptions
 ): Promise<void> {
-  async function rebuild(watcher: FileWatcher) {
-    await buildOnce(builder, logger);
-    // After every build, since a `load` can watch different files than the last one.
-    watcher.watch(builder.watchTargets);
-  }
-
-  const watcher = new FileWatcher((files) => {
+  const watcher = new FileWatcher(async (files) => {
     const changed = files.filter((file) => builder.changed(file));
 
     if (changed.length > 0) {
-      void rebuild(watcher);
+      await buildOnce(builder, logger);
     }
+  });
+
+  const builder = new ContentBuilder({
+    ...options,
+    onWatch: (targets) => {
+      watcher.watch(targets);
+    },
   });
 
   signal?.addEventListener("abort", () => {
     watcher.close();
   });
 
-  await rebuild(watcher);
+  await buildOnce(builder, logger);
 }
 
 function parseCommand(args: readonly string[]): Command {
@@ -141,19 +142,20 @@ async function run(args: readonly string[], options: CliOptions) {
   }
 
   const { command, config } = parsed;
-
-  const builder = new ContentBuilder({
-    configPath: path.resolve(root, config),
-    dev: command === "watch",
-    rebuilds: command === "watch",
-    root,
-  });
+  const configPath = path.resolve(root, config);
 
   if (command === "watch") {
-    await watch(builder, options);
+    await watch({ configPath, dev: true, rebuilds: true, root }, options);
 
     return 0;
   }
+
+  const builder = new ContentBuilder({
+    configPath,
+    dev: false,
+    rebuilds: false,
+    root,
+  });
 
   return (await buildOnce(builder, logger)) ? 0 : 1;
 }

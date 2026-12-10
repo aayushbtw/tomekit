@@ -4,7 +4,7 @@ import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
-import { hasStableEntries, isMissing } from "./directory";
+import { hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
 import { ContentError, MissingFileError, MissingModuleError } from "./errors";
@@ -578,14 +578,18 @@ async function loadCollection(
   {
     cache,
     dev = false,
+    onWatch,
     profile,
     readFiles = new Set(),
+    rebuilds = false,
     watched = [],
   }: {
     cache?: EntryCache;
     dev?: boolean;
+    onWatch?: () => void;
     profile?: Profile;
     readFiles?: Set<string>;
+    rebuilds?: boolean;
     /** Receives each `watch` call as it happens, so a caller can match changes while `load` runs. */
     watched?: WatchGroup[];
   } = {}
@@ -603,6 +607,7 @@ async function loadCollection(
         .filter((pattern) => !pattern.startsWith("!"))
         .map((pattern) => path.resolve(root, pattern)),
     });
+    onWatch?.();
   }
 
   try {
@@ -611,6 +616,10 @@ async function loadCollection(
     // Not in `LoadContext`'s type: only `directory()` reads it.
     if (profile !== undefined) {
       Object.assign(context, { [PROFILE]: profile });
+    }
+
+    if (rebuilds) {
+      Object.assign(context, { [REBUILDS]: true });
     }
 
     loaded = await collection.loader.load(context);
