@@ -9,10 +9,11 @@ One word per concept, used everywhere that concept appears: code, generated type
 | A named set of documents with one loader and one schema | **collection** | `defineCollection`, config `collections: {}`, `CollectionConfig`, `Collection`, `CollectionName`, one export per collection (`posts`), and `collections` for runtime names |
 | A collection's key, and the name it is exported under | **name** | `names()`, `CollectionName`, `context.collection` holds one |
 | One validated entry: always `slug`, `metadata`, `body`, `file` | **document** | `get(slug)`, `documents()`, `DocumentOf` |
-| A document's key inside its collection, set by the loader. `directory()` uses frontmatter `slug`, or the file path without the extension | **slug** | `document.slug`, `slugs()`, `SlugOf` |
+| A document's key inside its collection, set by the loader. `directory()` uses frontmatter `slug`, its `slug` option, or the file path without the extension; `file()` uses each entry's `slug` or map key | **slug** | `document.slug`, `slugs()`, `SlugOf`, `directory({ slug })` |
 | An entry's data, validated by the schema. For a file, its frontmatter | **metadata** | `document.metadata`, typed by the collection's `schema` |
 | An entry's text, eg a file's after the frontmatter block, or what `transform` made of it | **body** | `document.body` |
-| Where a collection's entries come from | **loader** | config `loader`, `Loader`, `load`, `LoadContext.watch`, `directory()`. Internal code never uses the word for anything else (the state class is `ContentBuilder`) |
+| Where a collection's entries come from | **loader** | config `loader`, `Loader`, `load`, `LoadContext.watch`, `directory()`, `file()` (`{ single }`). Internal code never uses the word for anything else (the state class is `ContentBuilder`) |
+| A YAML or JSON file whose whole content is metadata with an empty body | **data file** | `directory()` (`.yaml`, `.yml`, `.json`), `file()` |
 | One document as a loader returns it, before the schema | **entry** | `Entry`, `LoadResult.entries`, `collections.get("x").get("y")` in errors for an entry without a file |
 | Whether content rebuilds on change for development (the Vite dev server or `tomekit watch`), as opposed to a build | **dev** | `LoadContext.dev`, `TransformContext.dev` |
 | Building content before a Node or Bun process runs, and pointing `tomekit/content` at the result | **register** | `tomekit/register`, `node --import tomekit/register` |

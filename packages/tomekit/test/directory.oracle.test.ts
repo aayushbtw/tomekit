@@ -1300,7 +1300,7 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
     authority:
       'apps/docs/content/docs/collections.md, "Files in a directory": `files` globs, `!` leaves out what the others match; directory.test.ts "reports a file it cannot read". Decision by Aayush (GitHub aayushbtw), 2026-12-07: dot-named files and folders, and anything under a symlinked folder, are left out unless a pattern names them; extension matching ignores case on macOS only.',
     limits:
-      "Patterns from the segment grammar only (no braces, `?`, classes, extglobs, trailing `/`, `..`). The folder is always a readable `content/posts` inside the root: no folder issues, root folder, folder outside the root, or folder that can be listed but not searched. Only the presence of the empty warning is judged, not its text or file count. Issues for readable files, eg a bad slug, and issue causes are not judged. What a load costs (the walk, the `folder/**` skip) is not judged. POSIX, Node 24.22 or later.",
+      "Patterns from the segment grammar only (no braces, `?`, classes, extglobs, trailing `/`, `..`). The folder is always a readable `content/posts` inside the root: no folder issues, root folder, folder outside the root, or folder that can be listed but not searched. Only the presence of the empty warning is judged, not its text or file count. Issues for readable files, eg a bad slug, and issue causes are not judged. Data files, unreadable extensions, and the `slug` option are judged by `directory.test.ts`. What a load costs (the walk, the `folder/**` skip) is not judged. POSIX, Node 24.22 or later.",
     statement:
       'For every file tree and pattern list, the entries are exactly the readable files whose path inside the folder matches some include and no `!` pattern, each matched file that can\'t be read is an issue instead, `load` returns, and no match gives the "collection is empty" warning.',
   },
@@ -1586,7 +1586,7 @@ oracleProperty<SelectionHistory, Map<string, string>, TreePlan>({
     authority:
       'apps/docs/content/docs/collections.md, "Files in a directory": "The slug is the frontmatter\'s `slug`, or the file\'s path without the extension"; the `directory` JSDoc: "without the extension, eg `guides/setup`".',
     limits:
-      "Judges the slug of each entry `load` returns, not which entries it returns. No dot-named file without a further extension. Frontmatter slugs from a fixed list.",
+      "Judges the slug of each entry `load` returns, not which entries it returns. No dot-named file without a further extension. Frontmatter slugs from a fixed list. Data files and the `slug` option are judged by `directory.test.ts`.",
     statement:
       "For every file, the slug is the frontmatter `slug` when it is a non-empty string, else the path inside the folder with `/` separators and the last extension removed.",
   },

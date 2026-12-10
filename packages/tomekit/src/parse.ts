@@ -59,16 +59,13 @@ function formatOf(file: string): Format | undefined {
   );
 }
 
-/** Makes a slug from a file's path inside its directory, eg `guides/setup.md`. */
-type SlugOf = (file: string) => string;
-
 interface ParseInput {
   /** Relative to the collection directory, eg `guides/setup.md`. */
   file: string;
   /** Relative to the project root. */
   filePath: string;
   format: Format;
-  slug?: SlugOf | undefined;
+  slug?: ((file: string) => string) | undefined;
   /** The file's full text, frontmatter included. */
   text: string;
 }
@@ -350,7 +347,10 @@ function split(format: Format, text: string): Split {
   };
 }
 
-function pathSlug(file: string, slugOf: SlugOf | undefined) {
+function pathSlug(
+  file: string,
+  slugOf: ((file: string) => string) | undefined
+) {
   const relative = file.replaceAll(path.sep, "/");
   const fallback = relative.replace(EXTENSION, "");
 
@@ -557,5 +557,4 @@ export {
   parseEntries,
   type ParseResult,
   type Position,
-  type SlugOf,
 };

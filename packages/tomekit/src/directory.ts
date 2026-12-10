@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Entry, FileInfo, Loader, LoadIssue } from "./index";
 import { isString } from "./kind";
 import { formatOf, parse } from "./parse";
-import type { LocatedEntry, SlugOf } from "./parse";
+import type { LocatedEntry } from "./parse";
 import { isProfiled, PROFILE, timed } from "./profile";
 import type { PhaseRecorder } from "./profile";
 
@@ -73,7 +73,7 @@ interface DirectoryOptions {
    * // guides/index.md → "guides"
    * ```
    */
-  slug?: SlugOf;
+  slug?: (file: string) => string;
 }
 
 function isMissing(cause: unknown): boolean {
@@ -330,7 +330,7 @@ function foundFiles(
 
 async function read(
   { absolute, file, filePath }: FoundFile,
-  slug: SlugOf | undefined,
+  slug: ((file: string) => string) | undefined,
   profile?: PhaseRecorder
 ): Promise<FileResult> {
   const format = formatOf(file);
@@ -373,10 +373,10 @@ async function read(
  * an edit in dev reads and parses only the files that changed.
  */
 class ParseCache {
-  readonly #slug: SlugOf | undefined;
+  readonly #slug: ((file: string) => string) | undefined;
   #results = new Map<string, { result: FileResult; version: string }>();
 
-  constructor(slug: SlugOf | undefined) {
+  constructor(slug: ((file: string) => string) | undefined) {
     this.#slug = slug;
   }
 
