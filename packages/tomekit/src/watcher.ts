@@ -1,8 +1,9 @@
-import { statSync, watch } from "node:fs";
+import { existsSync, statSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import path from "node:path";
 
 import type { WatchTarget } from "./builder";
+import { isMissing } from "./directory";
 
 /** Collects changes this long before reporting them, so a save that touches several files rebuilds once. */
 const SETTLE_MS = 5;
@@ -29,6 +30,15 @@ function ignored(
   );
 }
 
+function closestExistingFolder(file: string): string {
+  const parent = path.dirname(file);
+
+  return parent === file ||
+    (existsSync(parent) && statSync(parent).isDirectory())
+    ? parent
+    : closestExistingFolder(parent);
+}
+
 /**
  * Watches files and folders, and reports the absolute paths that changed in
  * one batch. A folder is watched with everything under it; a file through its
@@ -39,14 +49,25 @@ class FileWatcher {
   /** Keyed by folder, plus whether it is watched recursively. */
   readonly #watchers = new Map<string, FSWatcher>();
   readonly #changed = new Set<string>();
+  #targets: readonly WatchTarget[] = [];
+  #missing = new Set<string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(onChange: (files: readonly string[]) => void) {
     this.#onChange = onChange;
   }
 
-  /** Watches exactly these targets from now on, eg a builder's `watchTargets` after each build. Paths that don't exist are skipped. */
+  /** Watches exactly these targets from now on, eg a builder's `watchTargets` after each build. */
   watch(targets: readonly WatchTarget[]) {
+    for (const file of this.#sync(targets)) {
+      this.#add(file);
+    }
+  }
+
+  #sync(targets: readonly WatchTarget[]): string[] {
+    const missing = new Set<string>();
+    const appeared: string[] = [];
+
     const wanted = new Map<
       string,
       { folder: string; ignore: readonly string[]; recursive: boolean }
@@ -57,8 +78,23 @@ class FileWatcher {
 
       try {
         folder = statSync(file).isDirectory();
-      } catch {
+      } catch (error) {
+        if (isMissing(error)) {
+          missing.add(file);
+          const parent = closestExistingFolder(file);
+          wanted.set(`false:${parent}:[]`, {
+            folder: parent,
+            ignore: [],
+            recursive: false,
+          });
+        }
+
         continue;
+      }
+
+      // A file created with its folder can land before the folder is watched.
+      if (this.#missing.has(file)) {
+        appeared.push(file);
       }
 
       const target = folder ? file : path.dirname(file);
@@ -98,6 +134,11 @@ class FileWatcher {
         );
       }
     }
+
+    this.#targets = targets;
+    this.#missing = missing;
+
+    return appeared;
   }
 
   close() {
@@ -114,6 +155,12 @@ class FileWatcher {
     this.#changed.add(file);
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
+      if (this.#missing.size > 0) {
+        for (const appeared of this.#sync(this.#targets)) {
+          this.#changed.add(appeared);
+        }
+      }
+
       const files = [...this.#changed];
       this.#changed.clear();
       this.#onChange(files);

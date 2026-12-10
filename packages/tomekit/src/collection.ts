@@ -4,7 +4,7 @@ import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
-import { hasStableEntries } from "./directory";
+import { hasStableEntries, isMissing } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
 import { ContentError, MissingFileError, MissingModuleError } from "./errors";
@@ -195,10 +195,6 @@ function isFresh(
   root: string
 ): true | Promise<boolean> {
   return document.reads.length === 0 || areUnchanged(document.reads, root);
-}
-
-function isMissing(cause: unknown): boolean {
-  return cause instanceof Error && "code" in cause && cause.code === "ENOENT";
 }
 
 async function statThenRead(

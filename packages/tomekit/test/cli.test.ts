@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -16,6 +16,23 @@ export default defineConfig({
     posts: {
       loader: directory("content/posts"),
       schema: z.strictObject({ title: z.string() }),
+    },
+  },
+});
+`;
+
+const reading = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.strictObject({ title: z.string() }),
+      transform: async (_source, { readFile }) => ({
+        body: await readFile("snippets/deep/hello.ts", "utf-8").catch(() => "none"),
+      }),
     },
   },
 });
@@ -155,5 +172,42 @@ describe("tomekit watch", () => {
         return content.slugs();
       })
       .toStrictEqual(["hello", "later"]);
+  });
+
+  it("rebuilds after a file a transform read is created, deleted and restored", async () => {
+    const project = await setup({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": reading,
+    });
+
+    const snippet = path.join(project.root, "snippets/deep/hello.ts");
+    const { logger } = recorder();
+    const controller = new AbortController();
+    onTestFinished(() => {
+      controller.abort();
+    });
+
+    async function built() {
+      return await readFile(
+        path.join(project.root, ".tomekit", "content.js"),
+        "utf-8"
+      );
+    }
+
+    await run(["watch"], {
+      logger,
+      root: project.root,
+      signal: controller.signal,
+    });
+    await expect(built()).resolves.toContain('"none"');
+
+    await project.write({ "snippets/deep/hello.ts": "one" });
+    await expect.poll(built).toContain('"one"');
+
+    await rm(snippet);
+    await expect.poll(built).toContain('"none"');
+
+    await project.write({ "snippets/deep/hello.ts": "two" });
+    await expect.poll(built).toContain('"two"');
   });
 });
