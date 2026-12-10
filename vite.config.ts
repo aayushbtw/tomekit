@@ -94,7 +94,7 @@ export default defineConfig({
       "unicorn/no-useless-undefined": "off",
       // Declarations allow overloads, assertion signatures and hoisting, which arrows don't.
       "func-style": ["error", "declaration", { allowArrowFunctions: true }],
-      "no-use-before-define": ["error", { functions: false }],
+      "no-use-before-define": ["error", { functions: false, variables: false }],
       "react/function-component-definition": [
         "error",
         { namedComponents: "function-declaration" },
