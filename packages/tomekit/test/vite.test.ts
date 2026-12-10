@@ -150,6 +150,7 @@ function connect(dev: ViteDevServer) {
   return { received, socket };
 }
 
+// Tests that change a file write it again until they see the result: on macOS, a write made while a watcher starts or stops is never reported.
 async function start(files: Record<string, string>, options?: ServerOptions) {
   onTestFinished(() => {
     globalThis.tomekitDev = undefined;
@@ -176,7 +177,8 @@ async function start(files: Record<string, string>, options?: ServerOptions) {
     customLogger: logger,
     plugins: [tomekit()],
     root: project.root,
-    server: options ?? { hmr: false, middlewareMode: true },
+    // No Vite watcher: on macOS each folder it adds restarts the FSEvents stream that tomekit's watcher shares, dropping writes made meanwhile.
+    server: options ?? { hmr: false, middlewareMode: true, watch: null },
   });
   onTestFinished(async () => {
     await server.close();
@@ -244,10 +246,9 @@ describe("tomekit()", () => {
     await loadPosts(dev);
     expect(globalThis.tomekitRuns).toBe(1);
 
-    await project.write({ "content/posts/later.md": LATER });
-
     await expect
       .poll(async () => {
+        await project.write({ "content/posts/later.md": LATER });
         const posts = await loadPosts(dev);
 
         return posts.get("later")?.metadata.title;
@@ -277,17 +278,28 @@ describe("tomekit()", () => {
     };
 
     await loadCollections(dev);
-    await project.write({ "content/posts/hello.md": `${HELLO}\nMore text\n` });
-    await expect.poll(() => globalThis.tomekitRuns).toBe(2);
+    await expect
+      .poll(async () => {
+        await project.write({
+          "content/posts/hello.md": `${HELLO}\nMore text\n`,
+        });
+
+        return globalThis.tomekitRuns;
+      })
+      .toBe(2);
     // Waits for the rebuild, which decides whether to reload.
     await loadCollections(dev);
     expect(reloads).toStrictEqual([]);
 
-    await project.write({
-      "content/posts/hello.md": HELLO.replace("Hello", "Hi"),
-    });
+    await expect
+      .poll(async () => {
+        await project.write({
+          "content/posts/hello.md": HELLO.replace("Hello", "Hi"),
+        });
 
-    await expect.poll(() => reloads).toStrictEqual(["full-reload"]);
+        return reloads;
+      })
+      .toStrictEqual(["full-reload"]);
   });
 
   it("reloads the browser when content changes, even though only server code imports it", async () => {
@@ -301,10 +313,13 @@ describe("tomekit()", () => {
     };
 
     await loadPosts(dev);
-    await project.write({ "content/posts/later.md": LATER });
 
     await expect
-      .poll(() => sent.some(({ type }) => type === "full-reload"))
+      .poll(async () => {
+        await project.write({ "content/posts/later.md": LATER });
+
+        return sent.some(({ type }) => type === "full-reload");
+      })
       .toBeTruthy();
     // Lets the rebuild finish before the project is deleted.
     await loadPosts(dev);
@@ -318,11 +333,10 @@ describe("tomekit()", () => {
     await loadPosts(dev);
 
     await project.write({ "content/posts/later.txt": LATER });
-    // A change the collection does watch, so the build after it has seen both.
-    await project.write({ "content/posts/later.md": LATER });
 
     await expect
       .poll(async () => {
+        await project.write({ "content/posts/later.md": LATER });
         const posts = await loadPosts(dev);
 
         return posts.documents();
@@ -355,9 +369,14 @@ describe("tomekit()", () => {
       sent.push(payload);
     };
 
-    await project.write({ "content/posts/broken.md": "---\ntitle: 1\n---\n" });
     await expect
-      .poll(() => sent.some((payload) => payload.type === "error"))
+      .poll(async () => {
+        await project.write({
+          "content/posts/broken.md": "---\ntitle: 1\n---\n",
+        });
+
+        return sent.some((payload) => payload.type === "error");
+      })
       .toBeTruthy();
 
     const overlay = sent.find((payload) => payload.type === "error");
@@ -408,10 +427,9 @@ describe("tomekit()", () => {
     const before = collections.get("pages")?.get("0");
     expect(before?.metadata.title).toBe("One");
 
-    await project.write({ "data/pages.json": pages({ title: "Two" }) });
-
     await expect
       .poll(async () => {
+        await project.write({ "data/pages.json": pages({ title: "Two" }) });
         const reloaded = await loadCollections(dev);
 
         return reloaded.get("pages")?.get("0")?.metadata.title;
@@ -430,9 +448,12 @@ describe("tomekit()", () => {
       sent.push(payload);
     };
 
-    await project.write({ "data/pages.json": pages({}) });
     await expect
-      .poll(() => sent.some((payload) => payload.type === "error"))
+      .poll(async () => {
+        await project.write({ "data/pages.json": pages({}) });
+
+        return sent.some((payload) => payload.type === "error");
+      })
       .toBeTruthy();
 
     const overlay = sent.find((payload) => payload.type === "error");
@@ -461,9 +482,9 @@ describe("tomekit()", () => {
       "tsconfig.json": '{ "compilerOptions": { "strict": true } }',
     });
 
-    expect(messages.join("\n")).toContain(
-      '"tomekit/content*": ["./.tomekit/content*"]'
-    );
+    await expect
+      .poll(() => messages.join("\n"))
+      .toContain('"tomekit/content*": ["./.tomekit/content*"]');
   });
 
   it("warns when tomekit/content reaches the browser bundle", async () => {
@@ -484,8 +505,13 @@ describe("tomekit()", () => {
 
     const { client } = dev.environments;
     await client.transformRequest("tomekit/content");
-    await project.write({ "content/posts/later.md": LATER });
-    await expect.poll(() => globalThis.tomekitRuns).toBe(2);
+    await expect
+      .poll(async () => {
+        await project.write({ "content/posts/later.md": LATER });
+
+        return globalThis.tomekitRuns;
+      })
+      .toBe(2);
 
     const result = await client.transformRequest("tomekit/content");
 
@@ -505,21 +531,6 @@ describe("tomekit()", () => {
   it("writes types for tomekit/content into .tomekit", async () => {
     const { project } = await start({ "content/posts/hello.md": HELLO });
 
-    const posts = await readFile(
-      path.join(project.root, ".tomekit", "content.d.ts"),
-      "utf-8"
-    );
-
-    expect(posts).toContain('  "posts": "hello";');
-  });
-
-  it("rewrites types after a change, before anything imports the content", async () => {
-    const { project } = await start({
-      "content/posts/hello.md": HELLO,
-    });
-
-    await project.write({ "content/posts/later.md": LATER });
-
     await expect
       .poll(
         async () =>
@@ -528,6 +539,23 @@ describe("tomekit()", () => {
             "utf-8"
           )
       )
+      .toContain('  "posts": "hello";');
+  });
+
+  it("rewrites types after a change, before anything imports the content", async () => {
+    const { project } = await start({
+      "content/posts/hello.md": HELLO,
+    });
+
+    await expect
+      .poll(async () => {
+        await project.write({ "content/posts/later.md": LATER });
+
+        return await readFile(
+          path.join(project.root, ".tomekit", "content.d.ts"),
+          "utf-8"
+        );
+      })
       .toContain('  "posts": "hello" | "later";');
   });
 
@@ -536,9 +564,9 @@ describe("tomekit()", () => {
       "tomekit.config.ts": 'throw new Error("typo in config");\n',
     });
 
-    expect(messages.join("\n")).toContain(
-      "[tomekit] tomekit.config.ts failed to load: typo in config"
-    );
+    await expect
+      .poll(() => messages.join("\n"))
+      .toContain("[tomekit] tomekit.config.ts failed to load: typo in config");
   });
 
   it("names the default export a config needs", async () => {
@@ -546,9 +574,11 @@ describe("tomekit()", () => {
       "tomekit.config.ts": "export const collections = {};\n",
     });
 
-    expect(messages.join("\n")).toContain(
-      "tomekit.config.ts must export a config as its default export"
-    );
+    await expect
+      .poll(() => messages.join("\n"))
+      .toContain(
+        "tomekit.config.ts must export a config as its default export"
+      );
   });
 });
 
@@ -710,6 +740,57 @@ export default async () => (await importModule(posts.get("hello").body)).default
       ["errors", 0, "name"],
       "BrokenContentError"
     );
+  });
+});
+
+describe("vite build --watch", () => {
+  it("rebuilds the bundle when content changes", async () => {
+    onTestFinished(() => {
+      globalThis.tomekitRuns = 0;
+    });
+
+    const project = await createProject({
+      "content/posts/hello.md": HELLO,
+      "src/main.ts":
+        'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
+      "tomekit.config.ts": config,
+    });
+    const watcher = await build({
+      build: {
+        rolldownOptions: { input: "src/main.ts" },
+        ssr: true,
+        watch: {},
+      },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [tomekit()],
+      root: project.root,
+    });
+
+    if (!("close" in watcher)) {
+      throw new Error("vite build --watch returned no watcher");
+    }
+
+    onTestFinished(async () => {
+      await watcher.close();
+    });
+
+    async function bundle() {
+      try {
+        return await readFile(
+          path.join(project.root, "dist", "main.js"),
+          "utf-8"
+        );
+      } catch {
+        return "";
+      }
+    }
+
+    await expect.poll(bundle).toContain("hello");
+
+    await project.write({ "content/posts/later.md": LATER });
+
+    await expect.poll(bundle, { timeout: 5000 }).toContain("later");
   });
 });
 

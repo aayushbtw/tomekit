@@ -7,6 +7,7 @@ import { z } from "zod";
 import { loadCollection } from "../src/collection";
 import { directory } from "../src/directory";
 import { defineCollection } from "../src/index";
+import { Profile } from "../src/profile";
 import { createProject } from "./project";
 
 async function project(files: Record<string, string>) {
@@ -322,14 +323,17 @@ describe(directory, () => {
 
     const cache = new Map();
 
-    await loadCollection("posts", posts, created.root, { cache, dev: true });
+    await loadCollection("posts", posts, created.root, {
+      cache,
+      rebuilds: true,
+    });
     await created.write({
       "content/posts/b.md": "---\n\ntitle: B\nslug: same\n---\n",
     });
 
     const { errors } = await loadCollection("posts", posts, created.root, {
       cache,
-      dev: true,
+      rebuilds: true,
     });
 
     expect(errors[0]).toMatchObject({ line: 4 });
@@ -355,12 +359,15 @@ describe(directory, () => {
 
     const cache = new Map();
 
-    await loadCollection("posts", counted, created.root, { cache, dev: true });
+    await loadCollection("posts", counted, created.root, {
+      cache,
+      rebuilds: true,
+    });
     await created.write({ "content/posts/b.md": "---\ntitle: B2\n---\n" });
 
     const { documents } = await loadCollection("posts", counted, created.root, {
       cache,
-      dev: true,
+      rebuilds: true,
     });
 
     // Entries load in parallel, so only which ones reran is stable, not their order.
@@ -369,6 +376,35 @@ describe(directory, () => {
       { metadata: { title: "A" } },
       { metadata: { title: "B2" } },
     ]);
+  });
+
+  it("parses only a changed file again when a builder from another copy of tomekit rebuilds", async () => {
+    const created = await createProject({
+      "content/posts/a.md": "---\ntitle: A\n---\n",
+      "content/posts/b.md": "---\ntitle: B\n---\n",
+    });
+
+    const loader = directory("content/posts");
+
+    async function parses() {
+      const profile = new Profile();
+
+      await loader.load({
+        collection: "posts",
+        dev: false,
+        root: created.root,
+        watch: () => undefined,
+        [Symbol.for("tomekit.profile")]: profile,
+        [Symbol.for("tomekit.rebuilds")]: true,
+      });
+
+      return profile.toJSON().phases.find((phase) => phase.name === "parse");
+    }
+
+    await parses();
+    await created.write({ "content/posts/b.md": "---\ntitle: B2\n---\n" });
+
+    await expect(parses()).resolves.toMatchObject({ reused: 1, runs: 1 });
   });
 
   it("reloads a file edited without changing its size or mtime", async () => {
@@ -381,14 +417,14 @@ describe(directory, () => {
     await utimes(file, 1000, 1000);
 
     const loaded = await loadCollection("posts", posts, created.root, {
-      dev: true,
+      rebuilds: true,
     });
 
     await created.write({ "content/posts/a.md": "---\ntitle: B\n---\n" });
     await utimes(file, 1000, 1000);
 
     const reloaded = await loadCollection("posts", posts, created.root, {
-      dev: true,
+      rebuilds: true,
     });
 
     expect(outputs(loaded.documents)).toMatchObject([

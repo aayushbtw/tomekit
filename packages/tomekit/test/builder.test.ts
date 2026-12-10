@@ -480,7 +480,7 @@ export default defineConfig({
     expect(changed("data/pages.json")).toBe(true);
   });
 
-  it("drops a result from a build that a change made stale", async () => {
+  it("waits for the build after a change that made the running one stale", async () => {
     const release = gate();
 
     const { builder, changed } = await createBuilder({
@@ -499,10 +499,9 @@ export default defineConfig({
     release();
 
     const first = await stale;
-    const second = await builder.load();
 
-    expect(first.code).toContain('"run1"');
-    expect(second.code).toContain('"run2"');
+    expect(first.code).toContain('"run2"');
+    await expect(builder.load()).resolves.toBe(first);
   }, 15_000);
 
   it("keeps the config and build that replaced one still failing to import", async () => {
@@ -526,7 +525,7 @@ export default defineConfig({
     const replacing = await builder.load();
     release();
 
-    await expect(failing).rejects.toThrow(ConfigLoadError);
+    await expect(failing).resolves.toBe(replacing);
     await expect(builder.load()).resolves.toBe(replacing);
 
     changed("content/posts/new.md");
@@ -556,6 +555,35 @@ export default defineConfig({
     expect(content).toHaveProperty("collections");
   });
 
+  it("lists a module that several documents share once in content-modules.js", async () => {
+    const { builder, project } = await createBuilder({
+      "content/notes/a.md": "",
+      "content/posts/a.md": "",
+      "content/shared.js": "export default 1;\n",
+      "tomekit.config.ts": `
+import { z } from "zod";
+import { defineConfig, directory, fileModule } from ${JSON.stringify(SOURCE)};
+
+const shared = { schema: z.object({}), transform: () => ({ body: fileModule("content/shared.js") }) };
+
+export default defineConfig({
+  collections: {
+    notes: { loader: directory("content/notes"), ...shared },
+    posts: { loader: directory("content/posts"), ...shared },
+  },
+});
+`,
+    });
+
+    await builder.load();
+    const code = await readFile(
+      path.join(project.root, ".tomekit", "content-modules.js"),
+      "utf-8"
+    );
+
+    expect(code.split('import("../content/shared.js")')).toHaveLength(2);
+  });
+
   it("warns about an unmapped tsconfig only on the first build", async () => {
     const { builder, changed } = await createBuilder({
       "content/posts/hello.md": HELLO,
@@ -570,6 +598,29 @@ export default defineConfig({
       expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
     ]);
     expect(second.warnings).toStrictEqual([]);
+  });
+
+  it("warns about an unmapped tsconfig on the build after a stale first one", async () => {
+    const release = gate();
+
+    const { builder, changed } = await createBuilder({
+      "tomekit.config.ts": gated,
+      "tsconfig.json": '{ "compilerOptions": { "strict": true } }',
+    });
+
+    const first = builder.load();
+
+    await vi.waitFor(() => {
+      expect(globalThis.tomekitLoads).toBe(1);
+    });
+    changed("data/pages.json");
+    release();
+
+    await expect(first).resolves.toMatchObject({
+      warnings: [
+        expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
+      ],
+    });
   });
 });
 

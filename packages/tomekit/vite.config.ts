@@ -19,5 +19,7 @@ export default defineConfig({
   },
   test: {
     coverage: { include: ["src/**"] },
+    expect: { poll: { timeout: 5000 } },
+    testTimeout: 20_000,
   },
 });

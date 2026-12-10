@@ -1,6 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { setTimeout as wait } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
@@ -34,6 +34,30 @@ export default defineConfig({
       transform: async (_source, { readFile }) => ({
         body: await readFile("snippets/deep/hello.ts", "utf-8").catch(() => "none"),
       }),
+    },
+  },
+});
+`;
+
+const gatedConfig = `
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: {
+        load: async ({ root, watch }) => {
+          watch("data/*.json");
+          const slug = await readFile(path.join(root, "data/slug.json"), "utf-8");
+          globalThis.tomekitStarted = true;
+          await globalThis.tomekitGate;
+          return { entries: [{ slug: JSON.parse(slug) }] };
+        },
+      },
+      schema: z.object({}),
     },
   },
 });
@@ -145,7 +169,77 @@ describe("tomekit build", () => {
   });
 });
 
+// Tests that change a file write it more than once: on macOS, a write made while a watcher starts or stops is never reported.
+async function startWatch(root: string, args: readonly string[] = []) {
+  const { logger } = recorder();
+  const controller = new AbortController();
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  return await run(["watch", ...args], {
+    logger,
+    root,
+    signal: controller.signal,
+  });
+}
+
 describe("tomekit watch", () => {
+  it("rebuilds after a change made while its first build runs", async () => {
+    onTestFinished(() => {
+      globalThis.tomekitGate = undefined;
+      globalThis.tomekitStarted = undefined;
+    });
+
+    let open: (() => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- `Promise.withResolvers` needs lib ES2024, and the package targets ES2023.
+    globalThis.tomekitGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+
+    const project = await setup({
+      "data/slug.json": '"one"',
+      "tomekit.config.ts": gatedConfig,
+    });
+
+    const started = startWatch(project.root);
+
+    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
+
+    await project.write({ "data/slug.json": '"two"' });
+    await sleep(100);
+    await project.write({ "data/slug.json": '"two"' });
+    await sleep(100);
+    await project.write({ "data/slug.json": '"two"' });
+
+    open?.();
+    await started;
+
+    await expect
+      .poll(async () => {
+        const content = await importModule(project.root);
+
+        return content.slugs();
+      })
+      .toStrictEqual(["two"]);
+  });
+
+  it("builds a content folder created after it started, with the config in a subfolder whose watcher cannot see it", async () => {
+    const project = await setup({ "settings/tomekit.config.ts": config });
+
+    await startWatch(project.root, ["--config", "settings/tomekit.config.ts"]);
+
+    await expect
+      .poll(async () => {
+        await project.write({ "content/posts/hello.md": HELLO });
+        const content = await importModule(project.root);
+
+        return content.slugs();
+      })
+      .toStrictEqual(["hello"]);
+  });
+
   it("rebuilds the module after a file changes", async () => {
     const project = await setup({ "content/posts/hello.md": HELLO });
     const { logger } = recorder();
@@ -162,12 +256,11 @@ describe("tomekit watch", () => {
       })
     ).resolves.toBe(0);
 
-    await project.write({
-      "content/posts/later.md": "---\ntitle: Later\n---\n",
-    });
-
     await expect
       .poll(async () => {
+        await project.write({
+          "content/posts/later.md": "---\ntitle: Later\n---\n",
+        });
         const content = await importModule(project.root);
 
         return content.slugs();
@@ -201,7 +294,7 @@ describe("tomekit watch", () => {
       // macOS starts a watcher asynchronously, so a write right after a rebuild's `watch` can go unseen.
       async function settled(text: string) {
         await expect.poll(built, { timeout: 5000 }).toContain(text);
-        await wait(300);
+        await sleep(300);
       }
 
       await run(["watch"], {
