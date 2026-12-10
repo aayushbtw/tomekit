@@ -497,6 +497,105 @@ export const unknownSource = defineConfig({
   },
 });
 
+// Unique fields name paths to strings or numbers, and keep each transform's output type and references.
+const uniqueFields = defineConfig({
+  collections: {
+    authors: defineCollection({
+      loader: directory("content/authors"),
+      schema: z.object({ name: z.string() }),
+    }),
+    pages: {
+      loader: directory("content/pages"),
+      schema: z.object({
+        author: z.string(),
+        id: z.number(),
+        links: z.array(z.object({ canonical: z.string() })),
+        permalink: z.string(),
+      }),
+      transform: ({ metadata, slug: key }) => ({
+        metadata: { ...metadata, url: `/pages/${key}` },
+      }),
+    },
+  },
+  references: { pages: { author: "authors" } },
+  unique: { pages: ["permalink", "id", "links.canonical"] },
+});
+
+declare const uniquePage: WithReferences<
+  InferDocument<typeof uniqueFields.collections.pages>,
+  NonNullable<typeof uniqueFields.references>["pages"],
+  { authors: "ada" }
+>;
+
+export const uniqueUrl: string = uniquePage.metadata.url;
+
+export const uniqueAuthor: "ada" = uniquePage.metadata.author;
+
+export const uniqueId: number = uniquePage.metadata.id;
+
+const articles = defineCollection({
+  loader: directory("content/articles"),
+  schema: z.object({
+    date: z.coerce.date(),
+    draft: z.boolean(),
+    permalink: z.string(),
+  }),
+});
+
+export const uniqueUnknownPath = defineConfig({
+  collections: { articles },
+  unique: {
+    // @ts-expect-error a unique path names a field in the schema
+    articles: ["permalnk"],
+  },
+});
+
+export const uniqueBoolean = defineConfig({
+  collections: { articles },
+  unique: {
+    // @ts-expect-error a unique path names a field of strings or numbers
+    articles: ["draft"],
+  },
+});
+
+export const uniqueIntoDate = defineConfig({
+  collections: { articles },
+  unique: {
+    // @ts-expect-error a unique path does not reach into a Date
+    articles: ["date.x"],
+  },
+});
+
+export const uniqueUnknownCollection = defineConfig({
+  collections: { articles },
+  unique: {
+    // @ts-expect-error unique fields are keyed by a collection in the config
+    tags: ["permalink"],
+  },
+});
+
+const flags = defineCollection({
+  loader: directory("content/flags"),
+  schema: z.object({ date: z.coerce.date(), draft: z.boolean() }),
+});
+
+export const uniqueNothing = defineConfig({
+  collections: { flags },
+  unique: {
+    // @ts-expect-error a collection with no string or number fields has nothing to make unique
+    flags: ["draft"],
+  },
+});
+
+export const mixedCollections = defineConfig({
+  collections: { articles },
+  unique: {
+    articles: ["permalink"],
+    // @ts-expect-error unique fields are keyed by a collection in the config, next to one that is
+    tags: ["permalink"],
+  },
+});
+
 // `defineLoader` keeps a shared loader's file type: required when its entries set files.
 const withFiles = defineLoader({
   load: () => ({

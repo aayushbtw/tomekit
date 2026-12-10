@@ -13,6 +13,7 @@ const STAGES = [
   "snapshot",
   "config",
   "collections",
+  "unique",
   "references",
   "generate",
   "write",
@@ -123,6 +124,7 @@ class Profile implements PhaseRecorder {
     generate: 0,
     references: 0,
     snapshot: 0,
+    unique: 0,
     write: 0,
   };
   readonly #phases: Record<Phase, PhaseTime> = {

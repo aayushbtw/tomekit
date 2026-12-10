@@ -248,3 +248,29 @@ authors.get(post.metadata.author).metadata.name;
 ```
 
 Inside `transform`, `metadata.author` is still a `string`: the check runs after every transform, since a transform's `skip()` decides which slugs exist.
+
+## Unique fields
+
+`unique` names the metadata fields whose values no two documents in a collection may share, eg a permalink or a numeric ID. It sits next to `collections`, keyed by collection name, and lists key paths.
+
+```ts title="tomekit.config.ts"
+export default defineConfig({
+  collections: {
+    pages: {
+      loader: directory("content/pages"),
+      schema: z.strictObject({
+        aliases: z.array(z.string()).default([]),
+        id: z.number(),
+        permalink: z.string(),
+      }),
+    },
+  },
+  unique: { pages: ["permalink", "id", "aliases"] },
+});
+```
+
+- Paths follow the same rules as [references](#references). TypeScript accepts only paths to strings, numbers or arrays of them, and names from `collections`.
+- In the loader's order, the first document with a value keeps it. Each later document with the same value fails. `vite build` fails, pointing at the file and line: `content/pages/copy.md:2:1: permalink: "/about" is already used by content/pages/about.md. Change one of them`. Dev leaves the later document out of the collection and its slugs, and shows the error in the overlay. A reference to that document fails like a reference to any broken document.
+- Only values in different documents clash, so one document can list the same alias twice.
+- Each path is checked on its own, so one document's `permalink` never clashes with another's `aliases`.
+- The check runs on documents after `transform`, like references, so a skipped or broken document holds no value. Only strings and numbers count, and `"1"` and `1` are different values.

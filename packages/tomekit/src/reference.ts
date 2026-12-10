@@ -1,27 +1,16 @@
+import type { LoadedCollection } from "./document";
 import { ContentError } from "./errors";
 import { isString } from "./kind";
-import type { Locate } from "./parse";
 import { Skipped } from "./skipped";
-import { isFields, isList } from "./value";
-import type { ContentValue } from "./value";
+import { isFields, valuesAt } from "./value";
 
 /** Key paths to collection names, keyed by the collection whose metadata holds them. */
 type References = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-interface ReferencingDocument {
-  /** Relative to the root, or `undefined` when the loader gave no file. */
-  file: string | undefined;
-  locate: Locate | undefined;
-  output: ContentValue | Skipped;
-  slug: string;
-}
-
 /** A collection after it loaded: the documents it kept, and the slugs it left out. */
-interface ReferencedCollection {
+interface ReferencedCollection extends LoadedCollection {
   /** Slugs of entries with errors. */
   broken: ReadonlySet<string>;
-  documents: readonly ReferencingDocument[];
-  name: string;
   /** Slugs a transform skipped, with the reason it gave. */
   skipped: ReadonlyMap<string, string | undefined>;
 }
@@ -31,37 +20,6 @@ interface ReferenceResult {
   errors: ContentError[];
   /** Slugs of documents with a reference that does not resolve, by collection name. Left out like any broken document. */
   leftOut: ReadonlyMap<string, ReadonlySet<string>>;
-}
-
-interface Found {
-  /** Where the value is, array indexes included, eg `["sections", "1", "author"]`. */
-  keys: readonly string[];
-  value: ContentValue;
-}
-
-/** Every value at a dot-separated path, through arrays at any level. */
-function valuesAt(
-  value: ContentValue,
-  path: readonly string[],
-  keys: readonly string[] = []
-): Found[] {
-  if (isList(value)) {
-    return value.flatMap((item, index) =>
-      valuesAt(item, path, [...keys, String(index)])
-    );
-  }
-
-  const [key, ...rest] = path;
-
-  if (key === undefined) {
-    return [{ keys, value }];
-  }
-
-  if (!isFields(value) || !Object.hasOwn(value, key)) {
-    return [];
-  }
-
-  return valuesAt(value[key], rest, [...keys, key]);
 }
 
 /**
@@ -182,5 +140,4 @@ export {
   type ReferencedCollection,
   type ReferenceResult,
   type References,
-  type ReferencingDocument,
 };

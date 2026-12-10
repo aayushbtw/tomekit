@@ -44,6 +44,7 @@ import {
   writeSnapshot,
 } from "./snapshot";
 import type { Input } from "./snapshot";
+import { checkUnique } from "./unique";
 import { isPlainObject } from "./value";
 import { contains } from "./watcher";
 
@@ -165,6 +166,55 @@ async function generatedModuleFiles(root: string): Promise<Set<string>> {
   } catch {
     return new Set();
   }
+}
+
+/** A loaded collection, as the checks across documents read and narrow it. */
+type CheckedCollection = Pick<
+  CollectionResult,
+  "broken" | "documents" | "skipped"
+> & { name: string };
+
+/** The collection without the documents a check left out, which count as broken from then on. */
+function leaveOut<TCollection extends CheckedCollection>(
+  collection: TCollection,
+  leftOut: ReadonlyMap<string, ReadonlySet<string>>
+): TCollection {
+  const slugs = leftOut.get(collection.name);
+
+  if (slugs === undefined || slugs.size === 0) {
+    return collection;
+  }
+
+  return {
+    ...collection,
+    broken: new Set([...collection.broken, ...slugs]),
+    documents: collection.documents.filter(
+      (document) => !slugs.has(document.slug)
+    ),
+  };
+}
+
+/**
+ * Leaves out the documents that repeat a unique value, then those whose
+ * references don't resolve. Every build, not cached: a change in one document
+ * can break or fix another, even in another collection.
+ */
+function checkDocuments<TCollection extends CheckedCollection>(
+  loaded: readonly TCollection[],
+  config: Config,
+  profile: Profile | undefined
+) {
+  const unique = checkUnique(loaded, config.unique ?? {});
+  const kept = loaded.map((collection) => leaveOut(collection, unique.leftOut));
+  profile?.lap("unique");
+  const references = checkReferences(kept, config.references ?? {});
+
+  return {
+    collections: kept.map((collection) =>
+      leaveOut(collection, references.leftOut)
+    ),
+    errors: [...unique.errors, ...references.errors],
+  };
 }
 
 function isConfig(value: unknown): value is Config {
@@ -506,20 +556,12 @@ class ContentBuilder {
       }
     }
 
-    // Every build, not cached: a change in one collection can break or fix references in another.
-    const references = checkReferences(loaded, config.references ?? {});
-
-    const collections = loaded.map((collection) => ({
-      ...collection,
-      documents: collection.documents.filter(
-        (document) =>
-          references.leftOut.get(collection.name)?.has(document.slug) !== true
-      ),
-    }));
+    const checked = checkDocuments(loaded, config, profile);
+    const { collections } = checked;
 
     const errors = [
       ...loaded.flatMap((collection) => collection.errors),
-      ...references.errors,
+      ...checked.errors,
     ];
 
     const kept = collections.flatMap(({ documents }) => documents);

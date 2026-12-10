@@ -86,6 +86,7 @@ if (posts.has(params.slug)) posts.get(params.slug); // has narrows to a slug
 - **No side effects in the config.** When nothing changed, `vite build`, `tomekit build` and `tomekit/register` reuse `.tomekit` without importing it.
 - **Drafts: `skip()`**, not a filter at read time. Skipped documents are gone from `documents()`, `slugs()` and the types.
 - **Links between collections go in `references`**, so a wrong slug fails the build and following one needs no `undefined` check.
+- **Fields that must not repeat go in `unique`**, eg a permalink, so a second document with the same value fails the build.
 - **Strict schemas** (`z.strictObject`), so a misspelled frontmatter key fails the build. `z.coerce.date()` for dates.
 - **Never edit `.tomekit/`.** It is generated; deleting it is safe.
 
@@ -115,6 +116,7 @@ export default defineConfig({
     },
   },
   references: { posts: { author: "authors" } }, // key paths may nest: "sections.author"
+  unique: { authors: ["name"] }, // key paths to strings or numbers
 });
 
 authors.get(posts.get("hello").metadata.author).metadata.name; // no undefined check

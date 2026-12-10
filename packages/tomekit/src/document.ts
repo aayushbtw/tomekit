@@ -10,6 +10,8 @@ import { GENERATED_MODULES, valueModuleSource } from "./generate";
 import type { Source, TransformResult } from "./index";
 import { isFileModule, moduleSourceOf } from "./module";
 import type { FileModule } from "./module";
+import type { Locate } from "./parse";
+import type { Skipped } from "./skipped";
 import { assertContentValue, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
 
@@ -131,4 +133,25 @@ function buildDocument(
   return { document, moduleImages, moduleText, module };
 }
 
-export { assertTransformResult, buildDocument, type BuildResult, moduleKey };
+/** A document a collection kept, as the checks across documents read it. */
+interface LoadedDocument {
+  /** Relative to the root, or `undefined` when the loader gave no file. */
+  file: string | undefined;
+  locate: Locate | undefined;
+  output: ContentValue | Skipped;
+  slug: string;
+}
+
+interface LoadedCollection {
+  documents: readonly LoadedDocument[];
+  name: string;
+}
+
+export {
+  assertTransformResult,
+  buildDocument,
+  type BuildResult,
+  type LoadedCollection,
+  type LoadedDocument,
+  moduleKey,
+};

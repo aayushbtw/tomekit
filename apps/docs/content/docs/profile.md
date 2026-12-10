@@ -12,7 +12,7 @@ TOMEKIT_PROFILE=1 vite build
 ```
 
 ```txt title="Output"
-[tomekit] profile of a build of 1000 documents in 319.1 ms
+[tomekit] profile of a build of 1000 documents in 319.2 ms
   snapshot           0.1 ms
   config            75.5 ms
   collections      235.0 ms
@@ -22,6 +22,7 @@ TOMEKIT_PROFILE=1 vite build
     serialize       13.9 ms
     hash             0.0 ms
     other          120.5 ms  reading files, loaders, code after an await
+  unique             0.1 ms
   references         0.6 ms
   generate           3.2 ms
   write              4.6 ms
@@ -34,6 +35,7 @@ The unindented rows are stages. They run one after another, so they add up to th
 - `snapshot`: checking whether anything changed since the last build. When nothing did, `vite build`, `tomekit build` and `tomekit/register` stop here and every other row is 0. See [Builds where nothing changed](/transform#builds-where-nothing-changed).
 - `config`: importing `tomekit.config.ts`, only when it or a file it imports changed, and working out whether the cache still holds.
 - `collections`: running every loader, schema and transform.
+- `unique`: checking [unique fields](/collections#unique-fields).
 - `references`: checking [references](/collections#references) between collections.
 - `generate`: building the `tomekit/content` module.
 - `write`: writing `.tomekit/`, including the types, the cache and the snapshot the next build checks. Listing the content folders for the snapshot starts in `references` and overlaps the writes.

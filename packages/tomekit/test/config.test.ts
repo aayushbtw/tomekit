@@ -112,4 +112,58 @@ describe(configIssues, () => {
       'references.posts["author"] must name a collection, got 1. Use one of "posts".',
     ]);
   });
+
+  it("accepts unique key paths for collections in the config", () => {
+    expect(
+      configIssues({
+        collections: { pages: collection },
+        unique: { pages: ["permalink", "links.canonical"] },
+      })
+    ).toStrictEqual([]);
+  });
+
+  it("names the collection or key path unique gets wrong, for a JavaScript config", () => {
+    expect(
+      configIssues({
+        collections: { authors: collection, pages: collection },
+        unique: { drafts: ["permalink"], pages: ["", "a..b", "permalink"] },
+      })
+    ).toStrictEqual([
+      'unique.drafts: there is no collection "drafts". Use one of "authors", "pages".',
+      'unique.pages[0] is not a key path, got "". Separate keys with ".", eg "links.canonical".',
+      'unique.pages[1] is not a key path, got "a..b". Separate keys with ".", eg "links.canonical".',
+    ]);
+
+    expect(
+      configIssues({
+        collections: { pages: collection },
+        // @ts-expect-error a JavaScript config can set anything
+        unique: { pages: [1] },
+      })
+    ).toStrictEqual([
+      'unique.pages[0] is not a key path, got 1. Separate keys with ".", eg "links.canonical".',
+    ]);
+  });
+
+  it("rejects unique fields that are not an object of arrays, for a JavaScript config", () => {
+    expect(
+      configIssues({
+        collections: { pages: collection },
+        // @ts-expect-error a JavaScript config can set anything
+        unique: ["permalink"],
+      })
+    ).toStrictEqual([
+      'unique must be an object keyed by collection name, eg `unique: { posts: ["permalink"] }`.',
+    ]);
+
+    expect(
+      configIssues({
+        collections: { pages: collection },
+        // @ts-expect-error a JavaScript config can set anything
+        unique: { pages: "permalink" },
+      })
+    ).toStrictEqual([
+      'unique.pages must be an array of key paths, eg `["permalink", "links.canonical"]`.',
+    ]);
+  });
 });

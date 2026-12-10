@@ -330,6 +330,19 @@ interface Config<
    * ```
    */
   references?: TReferences;
+  /**
+   * Metadata fields whose values no two documents in a collection may share,
+   * keyed by collection name and listed as key paths.
+   *
+   * @example
+   * ```ts
+   * unique: {
+   *   posts: ["permalink", "aliases"],
+   * }
+   * // content/posts/copy.md:2:1: permalink: "/about" is already used by content/posts/about.md. Change one of them
+   * ```
+   */
+  unique?: Readonly<Record<string, readonly string[]>>;
 }
 
 // Values a transform can return that must keep their own type, not be flattened.
@@ -396,29 +409,31 @@ type ItemOf<TValue> = TValue extends readonly (infer TItem)[]
   : TValue;
 
 // Deep enough for real metadata; the limit keeps recursive types, eg ASTs, from expanding forever.
-type ReferenceDepth = 5;
+type KeyPathDepth = 5;
 
-/** A dot-separated key path, eg `sections.author`, to strings or arrays of strings in metadata. */
+/** A dot-separated key path, eg `sections.author`, to `TValue`s or arrays of them in metadata. */
 // A key that contains a dot is left out, since its path would read as two keys.
-type ReferencePath<
+type KeyPath<
   TMetadata,
+  TValue,
   TDepth extends readonly 0[] = [],
-> = TDepth["length"] extends ReferenceDepth
+> = TDepth["length"] extends KeyPathDepth
   ? never
   : TMetadata extends object
     ? {
         [TKey in keyof TMetadata & string]-?: TKey extends `${string}.${string}`
           ? never
-          : | ([Extract<ItemOf<NonNullable<TMetadata[TKey]>>, string>] extends [
+          : | ([Extract<ItemOf<NonNullable<TMetadata[TKey]>>, TValue>] extends [
                 never,
               ]
                 ? never
                 : TKey)
-            | `${TKey}.${ReferencePath<
+            | `${TKey}.${KeyPath<
                 Exclude<
                   Extract<ItemOf<NonNullable<TMetadata[TKey]>>, object>,
                   BuiltIn | URL
                 >,
+                TValue,
                 [...TDepth, 0]
               >}`;
       }[keyof TMetadata & string]
@@ -426,12 +441,24 @@ type ReferencePath<
 
 // With no paths, a mapped type is `{}`, which accepts any key; an index signature rejects each one with a message.
 type ReferencePaths<TMetadata, TName extends string> = [
-  ReferencePath<TMetadata>,
+  KeyPath<TMetadata, string>,
 ] extends [never]
   ? Readonly<
       Record<string, "this collection has no string fields to reference">
     >
-  : { readonly [TPath in ReferencePath<TMetadata>]?: TName };
+  : { readonly [TPath in KeyPath<TMetadata, string>]?: TName };
+
+// A constraint rejects unknown keys only when no key is known, so each one is checked here too.
+type UnknownKeys<TOption, TSchemas> = Record<
+  Exclude<keyof TOption, keyof TSchemas>,
+  "there is no collection with this name"
+>;
+
+type UniquePaths<TMetadata> = [KeyPath<TMetadata, number | string>] extends [
+  never,
+]
+  ? readonly "this collection has no string or number fields to make unique"[]
+  : readonly KeyPath<TMetadata, number | string>[];
 
 // Replaces the strings in a value, and in its arrays, with `TSlug`.
 type Slugged<TValue, TSlug> = TValue extends string
@@ -615,6 +642,11 @@ function defineConfig<
       keyof TSchemas & string
     >;
   } = Record<never, never>,
+  const TUnique extends {
+    readonly [TName in keyof TSchemas]?: UniquePaths<
+      InferOutput<TSchemas[TName]>
+    >;
+  } = Record<never, never>,
 >(config: {
   collections: {
     [TName in keyof TSchemas]: {
@@ -640,6 +672,8 @@ function defineConfig<
   };
   /** Metadata fields that hold slugs of another collection, eg `{ posts: { author: "authors" } }`. A slug that no document has fails the build. */
   references?: TReferences;
+  /** Metadata fields whose values no two documents in a collection may share, eg `{ posts: ["permalink"] }`. A repeated value fails the build. */
+  unique?: TUnique & UnknownKeys<TUnique, TSchemas>;
 }): Config<InferredCollections<TSchemas, TOutputs, TFiles>, TReferences>;
 // Loose on purpose: the parameter's `schema` intersection never matches the inferred return type.
 function defineConfig(config: Config): Config {

@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { LoadedDocument } from "../src/document";
 import { LOCATE, parse } from "../src/parse";
 import { checkReferences } from "../src/reference";
-import type {
-  ReferencedCollection,
-  References,
-  ReferencingDocument,
-} from "../src/reference";
+import type { ReferencedCollection, References } from "../src/reference";
 import type { ContentFields } from "../src/value";
 
 /** A document from `content/<collection>/<slug>.md`, located through its frontmatter when `text` is given. */
@@ -15,7 +12,7 @@ function document(
   slug: string,
   metadata: ContentFields,
   text?: string
-): ReferencingDocument {
+): LoadedDocument {
   const file = `content/${collectionName}/${slug}.md`;
 
   const locate =
@@ -34,7 +31,7 @@ function document(
 
 function collection(
   name: string,
-  documents: readonly ReferencingDocument[],
+  documents: readonly LoadedDocument[],
   {
     broken = [],
     skipped = [],

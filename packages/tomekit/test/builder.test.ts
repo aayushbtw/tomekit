@@ -51,6 +51,25 @@ export default defineConfig({
 });
 `;
 
+// Entries from data files keep their order, so the first page to hold a permalink is known.
+const uniqueConfig = `
+import { z } from "zod";
+import { defineConfig, file } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    links: { loader: file("data/links.yaml"), schema: z.object({ to: z.string() }) },
+    pages: {
+      loader: file("data/pages.yaml"),
+      schema: z.object({ draft: z.boolean().optional(), permalink: z.string(), title: z.string() }),
+      transform: ({ metadata }, { skip }) => (metadata.draft ? skip("draft") : {}),
+    },
+  },
+  references: { links: { to: "pages" } },
+  unique: { pages: ["permalink"] },
+});
+`;
+
 // Waits on `globalThis.tomekitGate`, so a test can change a file while `load` runs.
 const gated = `
 import { z } from "zod";
@@ -460,6 +479,42 @@ export default defineConfig({
     await expect(readFile(types, "utf-8")).resolves.toContain(
       '  "posts": "hello" | "typo";'
     );
+  });
+
+  it("leaves out a page that repeats a permalink, and a link to it, but not pages that share one with a skipped or broken page", async () => {
+    const { builder, project } = await createBuilder({
+      "data/links.yaml": "- slug: home\n  to: copy\n",
+      "data/pages.yaml": [
+        "- { slug: draft, draft: true, permalink: /x, title: Draft }",
+        "- { slug: broken, permalink: /y }",
+        "- { slug: about, permalink: /about, title: About }",
+        "- { slug: copy, permalink: /about, title: Copy }",
+        "- { slug: later, permalink: /x, title: Later }",
+        "- { slug: other, permalink: /y, title: Other }",
+        "",
+      ].join("\n"),
+      "tomekit.config.ts": uniqueConfig,
+    });
+
+    const build = await builder.load();
+    const types = await readFile(
+      path.join(project.root, ".tomekit", "content.d.ts"),
+      "utf-8"
+    );
+
+    expect({
+      errors: build.errors.map((error) => error.message),
+      links: types.includes('  "links": never;'),
+      pages: types.includes('  "pages": "about" | "later" | "other";'),
+    }).toStrictEqual({
+      errors: [
+        expect.stringMatching(/^data\/pages\.yaml:2:\d+: title: /u),
+        'data/pages.yaml:4:17: permalink: "/about" is already used by pages.get("about"). Change one of them',
+        'data/links.yaml:2:3: to: "copy" in collection "pages" has errors, so it is left out. Fix those first',
+      ],
+      links: true,
+      pages: true,
+    });
   });
 
   it("watches a plain file pattern, and nothing for a loader without watch", async () => {

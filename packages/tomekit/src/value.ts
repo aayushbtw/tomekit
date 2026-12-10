@@ -77,6 +77,37 @@ function isFields(value: ContentValue): value is ContentFields {
   );
 }
 
+interface Found {
+  /** Where the value is, array indexes included, eg `["sections", "1", "author"]`. */
+  keys: readonly string[];
+  value: ContentValue;
+}
+
+/** Every value at a dot-separated path, through arrays at any level. */
+function valuesAt(
+  value: ContentValue,
+  path: readonly string[],
+  keys: readonly string[] = []
+): Found[] {
+  if (isList(value)) {
+    return value.flatMap((item, index) =>
+      valuesAt(item, path, [...keys, String(index)])
+    );
+  }
+
+  const [key, ...rest] = path;
+
+  if (key === undefined) {
+    return [{ keys, value }];
+  }
+
+  if (!isFields(value) || !Object.hasOwn(value, key)) {
+    return [];
+  }
+
+  return valuesAt(value[key], rest, [...keys, key]);
+}
+
 type PathSegment = number | string;
 
 /** Where `key` sits inside `at`, eg `meta.tags` or `meta["a-b"]`. */
@@ -245,4 +276,5 @@ export {
   isPlainObject,
   isSet,
   keysOfString,
+  valuesAt,
 };

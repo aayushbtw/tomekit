@@ -78,53 +78,100 @@ function isKeyPath(path: string): boolean {
   return path.split(".").every((key) => key !== "");
 }
 
-/** Problems with `references`, which TypeScript checks too, for a JavaScript config or a cast. */
-function referenceIssues(config: Config): string[] {
-  const references: unknown = config.references;
+function choicesOf(config: Config): string {
+  return Object.keys(config.collections)
+    .map((name) => JSON.stringify(name))
+    .join(", ");
+}
 
-  if (references === undefined) {
+function isArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+/** Problems with a top-level option keyed by collection name, which TypeScript checks too, for a JavaScript config or a cast. */
+function byCollectionIssues<TPaths>(
+  config: Config,
+  option: "references" | "unique",
+  {
+    example,
+    isPaths,
+    pathsIssues,
+    expected,
+  }: {
+    /** The option's value in a valid config, eg `{ posts: ["permalink"] }`. */
+    example: string;
+    isPaths: (paths: unknown) => paths is TPaths;
+    /** Problems with one collection's value, where `at` is eg `unique.posts`. */
+    pathsIssues: (at: string, paths: TPaths) => string[];
+    /** What one collection's value must be, eg `an array of key paths`. */
+    expected: string;
+  }
+): string[] {
+  const value: unknown = config[option];
+
+  if (value === undefined) {
     return [];
   }
 
-  if (!isPlainObject(references)) {
+  if (!isPlainObject(value)) {
     return [
-      'references must be an object keyed by collection name, eg `references: { posts: { author: "authors" } }`.',
+      `${option} must be an object keyed by collection name, eg \`${option}: ${example}\`.`,
     ];
   }
 
-  const names = Object.keys(config.collections);
-  const choices = names.map((name) => JSON.stringify(name)).join(", ");
+  return Object.entries(value).flatMap(([name, paths]) => {
+    const at = `${option}.${name}`;
 
-  return Object.entries(references).flatMap(([name, paths]) => {
-    const at = `references.${name}`;
-
-    if (!names.includes(name)) {
+    if (!Object.hasOwn(config.collections, name)) {
       return [
-        `${at}: there is no collection ${JSON.stringify(name)}. Use one of ${choices}.`,
+        `${at}: there is no collection ${JSON.stringify(name)}. Use one of ${choicesOf(config)}.`,
       ];
     }
 
-    if (!isPlainObject(paths)) {
-      return [
-        `${at} must be an object from key path to collection name, eg \`{ author: "authors" }\`.`,
-      ];
-    }
+    return isPaths(paths)
+      ? pathsIssues(at, paths)
+      : [`${at} must be ${expected}.`];
+  });
+}
 
-    return Object.entries(paths).flatMap(([path, target]) => {
-      const key = `${at}[${JSON.stringify(path)}]`;
+function referenceIssues(config: Config): string[] {
+  return byCollectionIssues(config, "references", {
+    example: '{ posts: { author: "authors" } }',
+    isPaths: isPlainObject,
+    pathsIssues: (at, paths) =>
+      Object.entries(paths).flatMap(([path, target]) => {
+        const key = `${at}[${JSON.stringify(path)}]`;
 
-      if (!isKeyPath(path)) {
-        return [
-          `${key} is not a key path. Separate keys with ".", eg "sections.author".`,
-        ];
-      }
-
-      return isString(target) && names.includes(target)
-        ? []
-        : [
-            `${key} must name a collection, got ${JSON.stringify(target)}. Use one of ${choices}.`,
+        if (!isKeyPath(path)) {
+          return [
+            `${key} is not a key path. Separate keys with ".", eg "sections.author".`,
           ];
-    });
+        }
+
+        return isString(target) && Object.hasOwn(config.collections, target)
+          ? []
+          : [
+              `${key} must name a collection, got ${JSON.stringify(target)}. Use one of ${choicesOf(config)}.`,
+            ];
+      }),
+    expected:
+      'an object from key path to collection name, eg `{ author: "authors" }`',
+  });
+}
+
+function uniqueIssues(config: Config): string[] {
+  return byCollectionIssues(config, "unique", {
+    example: '{ posts: ["permalink"] }',
+    isPaths: isArray,
+    pathsIssues: (at, paths) =>
+      paths.flatMap((path, index) =>
+        isString(path) && isKeyPath(path)
+          ? []
+          : [
+              `${at}[${index}] is not a key path, got ${JSON.stringify(path)}. Separate keys with ".", eg "links.canonical".`,
+            ]
+      ),
+    expected: 'an array of key paths, eg `["permalink", "links.canonical"]`',
   });
 }
 
@@ -140,6 +187,7 @@ function configIssues(config: Config): string[] {
           ]),
     ]),
     ...referenceIssues(config),
+    ...uniqueIssues(config),
   ];
 }
 
