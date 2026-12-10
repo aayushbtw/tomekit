@@ -35,6 +35,7 @@ export default defineConfig({
       },
       {
         files: ["**/*.{test,spec}.{ts,tsx}"],
+        plugins: ["vitest"],
         rules: {
           // toBeTruthy/toBeFalsy accept any truthy/falsy value; assert the boolean.
           "vitest/prefer-to-be-truthy": "off",

@@ -47,22 +47,22 @@ describe(ignored, () => {
   it("skips a whole folder a folder/** pattern leaves out, so Linux never watches it", () => {
     const patterns = [path.join("/root", "node_modules/**")];
 
-    expect(ignored("/root", "node_modules", patterns)).toBeTruthy();
-    expect(
-      ignored("/root", path.join("node_modules", "a.md"), patterns)
-    ).toBeTruthy();
-    expect(ignored("/root", "posts", patterns)).toBeFalsy();
+    expect(ignored("/root", "node_modules", patterns)).toBe(true);
+    expect(ignored("/root", path.join("node_modules", "a.md"), patterns)).toBe(
+      true
+    );
+    expect(ignored("/root", "posts", patterns)).toBe(false);
   });
 
   it("keeps a folder that a pattern without /** names, since it matches only a file", () => {
-    expect(
-      ignored("/root", "drafts", [path.join("/root", "drafts")])
-    ).toBeFalsy();
+    expect(ignored("/root", "drafts", [path.join("/root", "drafts")])).toBe(
+      false
+    );
   });
 
   it("keeps a folder when a pattern leaves out only some of its files", () => {
     expect(
       ignored("/root", "posts", [path.join("/root", "**/*.draft.md")])
-    ).toBeFalsy();
+    ).toBe(false);
   });
 });

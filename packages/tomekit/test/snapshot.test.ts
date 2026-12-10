@@ -121,7 +121,7 @@ describe("the snapshot in .tomekit", () => {
 
     const recorded = await record(root);
 
-    expect(recorded.imported).toBeTruthy();
+    expect(recorded.imported).toBe(true);
     await expect(
       readFile(path.join(root, ".tomekit/content.js"), "utf-8")
     ).resolves.toBe(recorded.code);
@@ -137,7 +137,7 @@ describe("the snapshot in .tomekit", () => {
     await write(files);
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toMatch(/"Hallo!"|"Later!"/u);
   });
 
@@ -151,7 +151,7 @@ describe("the snapshot in .tomekit", () => {
     await write({ "content/posts/2026/later.md": "---\ntitle: Later\n---\n" });
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"Later!"');
   });
 
@@ -188,7 +188,7 @@ describe("the snapshot in .tomekit", () => {
 
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"B!"');
   });
 
@@ -205,7 +205,7 @@ describe("the snapshot in .tomekit", () => {
 
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"Elsewhere!"');
   });
 
@@ -253,7 +253,7 @@ describe("the snapshot in .tomekit", () => {
       });
       const rebuilt = await build(root);
 
-      expect(rebuilt.imported).toBeTruthy();
+      expect(rebuilt.imported).toBe(true);
       expect(rebuilt.code).toContain('"Later!"');
     }
   );
@@ -274,7 +274,7 @@ describe("the snapshot in .tomekit", () => {
     });
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"New!"');
   });
 
@@ -315,7 +315,7 @@ describe("the snapshot in .tomekit", () => {
     await write({ "shared/note.md": "---\ntitle: New\n---\n" });
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"New!"');
   });
 
@@ -333,7 +333,7 @@ describe("the snapshot in .tomekit", () => {
     await mkdir(path.join(root, "content/posts/nested"));
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"Secret!"');
   });
 
@@ -377,7 +377,7 @@ describe("the snapshot in .tomekit", () => {
     await rm(path.join(root, "content/posts/hello.md"));
     const rebuilt = await build(root);
 
-    expect(rebuilt.imported).toBeTruthy();
+    expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).not.toContain('"hello"');
   });
 

@@ -404,8 +404,8 @@ export default defineConfig({
     expect(builder.watchFiles).toContain(
       path.join(project.root, "data/site.json")
     );
-    expect(changed("data/site.json")).toBeTruthy();
-    expect(changed("data/other.json")).toBeFalsy();
+    expect(changed("data/site.json")).toBe(true);
+    expect(changed("data/other.json")).toBe(false);
   });
 
   it("leaves files out only for the watch call that excluded them", async () => {
@@ -416,9 +416,9 @@ export default defineConfig({
 
     await builder.load();
 
-    expect(changed("content/api/types.md")).toBeTruthy();
-    expect(changed("content/guide.md")).toBeTruthy();
-    expect(changed("content/api/types.txt")).toBeFalsy();
+    expect(changed("content/api/types.md")).toBe(true);
+    expect(changed("content/guide.md")).toBe(true);
+    expect(changed("content/api/types.txt")).toBe(false);
   });
 
   it("keeps watching after a load throws before it calls watch", async () => {
@@ -433,7 +433,7 @@ export default defineConfig({
     expect(broken.errors.map((error) => error.message)).toStrictEqual([
       "data: the loader failed: broken data",
     ]);
-    expect(changed("data/pages.json")).toBeTruthy();
+    expect(changed("data/pages.json")).toBe(true);
   });
 
   it("drops a result from a build that a change made stale", async () => {
@@ -473,7 +473,7 @@ export default defineConfig({
 
     await vi.waitFor(
       () => {
-        expect(globalThis.tomekitStarted).toBeTruthy();
+        expect(globalThis.tomekitStarted).toBe(true);
       },
       { timeout: 5000 }
     );

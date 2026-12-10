@@ -13,8 +13,8 @@ interface Cyclic {
 
 describe(isPlainObject, () => {
   it("accepts object literals and objects without a prototype", () => {
-    expect(isPlainObject({ a: 1 })).toBeTruthy();
-    expect(isPlainObject(Object.create(null))).toBeTruthy();
+    expect(isPlainObject({ a: 1 })).toBe(true);
+    expect(isPlainObject(Object.create(null))).toBe(true);
   });
 
   it("rejects primitives, arrays and instances of classes", () => {
@@ -27,7 +27,7 @@ describe(isPlainObject, () => {
       new Date(0),
       anonymousInstance,
     ]) {
-      expect(isPlainObject(value)).toBeFalsy();
+      expect(isPlainObject(value)).toBe(false);
     }
   });
 });

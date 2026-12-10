@@ -203,7 +203,7 @@ describe("tomekit()", () => {
       "Later",
     ]);
     expect(posts.get("hello")?.metadata.date).toBeInstanceOf(Date);
-    expect(globalThis.tomekitDev).toBeTruthy();
+    expect(globalThis.tomekitDev).toBe(true);
   });
 
   it("serves tomekit/content in dev SSR when tomekit is installed in node_modules", async () => {
@@ -232,7 +232,7 @@ describe("tomekit()", () => {
     const collections = await loadCollections(dev);
 
     expect(collections.names()).toStrictEqual(["posts"]);
-    expect(collections.has("posts")).toBeTruthy();
+    expect(collections.has("posts")).toBe(true);
     expect(collections.get("drafts")).toBeUndefined();
   });
 
@@ -682,7 +682,7 @@ export default async () => (await importModule(posts.get("hello").body)).default
     const entry = chunks.find((chunk) => chunk.isEntry);
     const body = chunks.find((chunk) => chunk.code.includes("HELLO_BODY"));
 
-    expect(body?.isEntry).toBeFalsy();
+    expect(body?.isEntry).toBe(false);
     expect(entry?.dynamicImports).toContain(body?.fileName);
   });
 

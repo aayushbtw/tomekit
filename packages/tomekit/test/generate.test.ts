@@ -39,7 +39,7 @@ describe(writeTypes, () => {
       ]
     );
 
-    expect(changed).toBeTruthy();
+    expect(changed).toBe(true);
     await expect(readdir(directory)).resolves.toStrictEqual(["content.d.ts"]);
     const types = await readFile(path.join(directory, "content.d.ts"), "utf-8");
     expect(types.split("\n")).toStrictEqual(
@@ -131,7 +131,7 @@ describe(writeTypes, () => {
     await written;
 
     expect(reads.length).toBeGreaterThan(0);
-    expect(reads.every((read) => complete.has(read))).toBeTruthy();
+    expect(reads.every((read) => complete.has(read))).toBe(true);
   });
 
   it("writes nothing when the types are unchanged", async () => {
@@ -142,13 +142,13 @@ describe(writeTypes, () => {
 
     await writeTypes(directory, configPath, [posts]);
 
-    await expect(
-      writeTypes(directory, configPath, [posts])
-    ).resolves.toBeFalsy();
+    await expect(writeTypes(directory, configPath, [posts])).resolves.toBe(
+      false
+    );
     await expect(
       writeTypes(directory, configPath, [
         { name: "posts", slugs: ["hello", "later"] },
       ])
-    ).resolves.toBeTruthy();
+    ).resolves.toBe(true);
   });
 });
