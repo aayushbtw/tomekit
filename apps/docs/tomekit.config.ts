@@ -78,7 +78,7 @@ export default defineConfig({
       }),
       transform: withHeadings,
     },
-    // Every page of both collections as Markdown for agents, kept apart so pages don't ship it to the browser.
+    // Every page of both collections as Markdown for agents, each body its own module, so serving one page loads only that page's Markdown.
     markdown: {
       loader: {
         async load(context) {
