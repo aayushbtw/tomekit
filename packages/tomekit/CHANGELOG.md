@@ -1,5 +1,41 @@
 # tomekit
 
+## 0.11.0
+
+### Minor Changes
+
+- [`0806ce0`](https://github.com/aayushbtw/tomekit/commit/0806ce0ad5e308a831e9d0262821df317912f7ea) - `tomekit build --force` and `tomekit watch --force` rerun every transform without reading `.tomekit/cache`, eg after editing a package linked from your workspace. They still write the cache, so the next build reuses it.
+
+- [`f8fce3e`](https://github.com/aayushbtw/tomekit/commit/f8fce3e8177b3de42487f13c4a99021b89d33a4f) - `file("data/authors.yaml")` loads a collection from one YAML or JSON file: a list of entries, each with a `slug`, or a map from slug to entry. `{ single: true }` loads the whole file as one entry. Schema errors point at the key's line and column inside the file. `directory()` loads `.yaml`, `.yml` and `.json` files as metadata with an empty body, and its new `slug` option makes slugs from each file's path, eg `guides/index.md` → `guides`.
+
+- [`f8fce3e`](https://github.com/aayushbtw/tomekit/commit/f8fce3e8177b3de42487f13c4a99021b89d33a4f) - **Breaking:** `directory()` reports a matched file whose extension it can't read, eg `notes.txt`, as an error instead of loading the file's text as a body. It reads `.md`, `.markdown`, `.mdx`, files without an extension, `.yaml`, `.yml` and `.json`. Leave other files out with a `!` pattern in `files`.
+
+- [`dbe3c30`](https://github.com/aayushbtw/tomekit/commit/dbe3c30954f754054de2dab14f6498f906093a26) - `valueModule(value)` and `textModule(text, extension)` make a body that only the pages rendering it load. tomekit writes the body to its own module in `.tomekit/modules`, and `document.body` is its path, loaded with `importModule` like a `fileModule()` body. Use `valueModule` for long Markdown bodies, eg `valueModule(marked.parse(body))` gives a `Module<{ default: string }>`, and `textModule<MDXModule>(body, "mdx")` for MDX from a CMS or any loader without a file, which your bundler then compiles. A module whose document is removed, renamed or skipped is deleted on the next build.
+
+- [`10534df`](https://github.com/aayushbtw/tomekit/commit/10534dff9385e881a7c8900097f639f99dce8063) - `tomekit/register` reads `TOMEKIT_ROOT`, the folder with your config, content and `.tomekit`, and `TOMEKIT_CONFIG`, the config file relative to that root, eg `TOMEKIT_ROOT=apps/web node --import tomekit/register scripts/search-index.ts` from a monorepo's root.
+
+- [`d51b3ea`](https://github.com/aayushbtw/tomekit/commit/d51b3eaae49163132573d71f256fc41d08bd83b3) - `transform` can call `image()` from its second argument on a path in the frontmatter, eg `cover: ./cover.jpg`. It checks that the file exists and is an AVIF, GIF, JPEG, PNG, SVG or WebP image, reads its `width`, `height` and `format`, and gives `src` as the URL your bundler hashes. A missing or unreadable image fails the entry at the frontmatter key that names it, and replacing the image reruns the transform. An image works the same inside a `valueModule()` body.
+
+- [`c9dbede`](https://github.com/aayushbtw/tomekit/commit/c9dbede56d6a125676ed8a553ab811d98108e0ad) - `transform` can read other files with `readFile` from its second argument, eg a code snippet or an image next to the Markdown file. The transform then reruns when a file it read changes, appears or is deleted: in the cache, on the dev server and `tomekit watch`, and in builds where nothing else changed. A missing file fails the entry with `MissingFileError`.
+
+- [`8feafc5`](https://github.com/aayushbtw/tomekit/commit/8feafc5c72750a25c8e51405979ad344fc25bad7) - `unique` in the config names metadata fields whose values no two documents in a collection may share, eg `unique: { posts: ["permalink"] }`. Each later document that repeats a string or number fails the build, pointing at its file and line, and dev leaves it out. Paths follow the same rules as `references`, and TypeScript accepts only paths to strings or numbers.
+
+- [`7302c83`](https://github.com/aayushbtw/tomekit/commit/7302c839c803e0c7aba307231a138d1be34c0a20) - `tomekit({ root })` reads the config and content from a folder other than Vite's root and writes `.tomekit` there, `cached()`'s results included, eg `tomekit({ root: ".." })` in Nuxt, whose Vite root is `app/`. `config` is relative to `root`.
+
+### Patch Changes
+
+- [`73ac87e`](https://github.com/aayushbtw/tomekit/commit/73ac87ebf376e539e5e7764faaa93f334442abf1) - TypeScript rejects a collection name in `references` that is not in `collections`, also when the same object names a valid collection.
+
+- [`00c4c01`](https://github.com/aayushbtw/tomekit/commit/00c4c01217050ef0f56c1f8ef68cc0f390b6ab27) - `vite build`, `tomekit build` and `tomekit/register` now replay the last build when only an environment variable that nothing reads changed, eg one your terminal or CI sets on every run. A change to a variable your config or a package it imports reads still rebuilds, and so does a change to `NODE_ENV` or to any variable that starts with `VITE_`.
+
+- [`7c7d3ae`](https://github.com/aayushbtw/tomekit/commit/7c7d3aec178296ea333dc876ef0b0f206b45d619) - Content rebuilds reliably on change:
+
+  - `vite build --watch` rebuilds when content or the config changes, instead of bundling the first build's content every time.
+  - A change saved while the dev server or `tomekit watch` runs its first build is no longer missed.
+  - A content folder created after the dev server or `tomekit watch` started is built, instead of staying missing until a restart.
+  - Saves in quick succession rebuild one after another, so the dev server never ends up serving, reporting or comparing an older build.
+  - `.tomekit/content-modules.js` lists a module that several documents share once.
+
 ## 0.10.0
 
 ### Minor Changes
