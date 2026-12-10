@@ -92,7 +92,7 @@ export default defineConfig({
 });
 ```
 
-The same collection as a list:
+The same collection as a list (use `z.object(...)`, or include `slug: z.string()` when using `z.strictObject(...)`):
 
 ```yaml title="data/authors.yaml"
 - slug: ada
