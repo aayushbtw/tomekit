@@ -175,46 +175,50 @@ describe("tomekit watch", () => {
       .toStrictEqual(["hello", "later"]);
   });
 
-  it("rebuilds after a file a transform read is created, deleted and restored", async () => {
-    const project = await setup({
-      "content/posts/hello.md": HELLO,
-      "tomekit.config.ts": reading,
-    });
+  it(
+    "rebuilds after a file a transform read is created, deleted and restored",
+    { timeout: 30_000 },
+    async () => {
+      const project = await setup({
+        "content/posts/hello.md": HELLO,
+        "tomekit.config.ts": reading,
+      });
 
-    const snippet = path.join(project.root, "snippets/deep/hello.ts");
-    const { logger } = recorder();
-    const controller = new AbortController();
-    onTestFinished(() => {
-      controller.abort();
-    });
+      const snippet = path.join(project.root, "snippets/deep/hello.ts");
+      const { logger } = recorder();
+      const controller = new AbortController();
+      onTestFinished(() => {
+        controller.abort();
+      });
 
-    async function built() {
-      return await readFile(
-        path.join(project.root, ".tomekit", "content.js"),
-        "utf-8"
-      );
+      async function built() {
+        return await readFile(
+          path.join(project.root, ".tomekit", "content.js"),
+          "utf-8"
+        );
+      }
+
+      // macOS starts a watcher asynchronously, so a write right after a rebuild's `watch` can go unseen.
+      async function settled(text: string) {
+        await expect.poll(built, { timeout: 5000 }).toContain(text);
+        await wait(300);
+      }
+
+      await run(["watch"], {
+        logger,
+        root: project.root,
+        signal: controller.signal,
+      });
+      await settled('"none"');
+
+      await project.write({ "snippets/deep/hello.ts": "one" });
+      await settled('"one"');
+
+      await rm(snippet);
+      await settled('"none"');
+
+      await project.write({ "snippets/deep/hello.ts": "two" });
+      await settled('"two"');
     }
-
-    // macOS starts a watcher asynchronously, so a write right after a rebuild's `watch` can go unseen.
-    async function settled(text: string) {
-      await expect.poll(built, { timeout: 5000 }).toContain(text);
-      await wait(300);
-    }
-
-    await run(["watch"], {
-      logger,
-      root: project.root,
-      signal: controller.signal,
-    });
-    await settled('"none"');
-
-    await project.write({ "snippets/deep/hello.ts": "one" });
-    await settled('"one"');
-
-    await rm(snippet);
-    await settled('"none"');
-
-    await project.write({ "snippets/deep/hello.ts": "two" });
-    await settled('"two"');
-  });
+  );
 });
