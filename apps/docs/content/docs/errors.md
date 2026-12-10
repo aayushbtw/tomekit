@@ -51,6 +51,7 @@ Every error is a class exported from `tomekit`, so check it with `instanceof`:
 | `ContentError` | `TomekitError` | One problem in a document. It has `file`, `line`, `column`, `collection` and `slug` |
 | `ConfigError` | `TomekitError` | The base of config errors |
 | `TransformError` | `TomekitError` | The base of errors from `transform`, set as a `ContentError`'s `cause` |
+| `MissingFileError` | `TransformError` | A transform's `readFile` points at a file that doesn't exist (see [Transform](/transform#reading-other-files)) |
 | `PluginError` | `TomekitError` | The base of errors from the Vite plugin |
 | `MissingPluginError` | `PluginError` | `tomekit/content` is imported without the `tomekit()` plugin or `tomekit/register` |
 | `UncacheablePluginError` | `PluginError` | `cached()` gets something other than one plugin with a `transform` hook |
