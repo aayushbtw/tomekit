@@ -88,6 +88,8 @@ interface BuilderOptions {
   configPath: string;
   /** Whether content rebuilds on change for development, in the Vite dev server or `tomekit watch`. Passed to loaders and transforms. */
   dev: boolean;
+  /** Whether to build without replaying the snapshot or reading cached transform results, while still writing both for the next build. */
+  force?: boolean;
   onWatch?: (targets: WatchTarget[]) => void;
   /** Whether this builder builds more than once, in dev, `vite build --watch` or `tomekit watch`, so caching entries in memory pays off without a cache on disk. One that doesn't replays the last build's snapshot when nothing changed. */
   rebuilds: boolean;
@@ -351,10 +353,10 @@ class ContentBuilder {
   }
 
   async #replayOrRun(): Promise<Build> {
-    const { configPath, rebuilds, root } = this.#options;
+    const { configPath, force = false, rebuilds, root } = this.#options;
     const profile = this.#profiling ? new Profile() : undefined;
     const key = rebuilds ? undefined : snapshotKey(root, configPath);
-    const replayed = key === undefined ? undefined : this.#replay(key);
+    const replayed = key === undefined || force ? undefined : this.#replay(key);
     let snapshot: SnapshotStart | undefined;
 
     if (key !== undefined && replayed === undefined) {
@@ -742,12 +744,12 @@ class ContentBuilder {
     );
   }
 
-  /** The collection's cache: read from disk under `key`, in memory only without one, or none when it would never be reused. */
+  /** The collection's cache: read from disk under `key` unless forced, in memory only without one, or none when it would never be reused. */
   async #cacheOf(
     name: string,
     key: string | undefined
   ): Promise<EntryCache | undefined> {
-    const { rebuilds, root } = this.#options;
+    const { force = false, rebuilds, root } = this.#options;
 
     if (!rebuilds && key === undefined) {
       return undefined;
@@ -757,7 +759,7 @@ class ContentBuilder {
 
     if (cache === undefined) {
       cache =
-        key === undefined
+        key === undefined || force
           ? Promise.resolve(new Map())
           : readCache(this.#cacheFile(name), { collection: name, key, root });
 

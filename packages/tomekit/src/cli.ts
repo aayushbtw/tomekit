@@ -7,17 +7,19 @@ import { BrokenContentError } from "./errors";
 import { OUTPUT } from "./generate";
 import { FileWatcher } from "./watcher";
 
-const USAGE = `Usage: tomekit <command> [--config <file>]
+const USAGE = `Usage: tomekit <command> [--config <file>] [--force]
 
 Commands:
   build  Build your collections into ${OUTPUT} once. Fails on broken content.
   watch  Build, then rebuild whenever content or the config changes.
 
 Options:
-  --config <file>  The config file, relative to the current folder. Default: tomekit.config.ts`;
+  --config <file>  The config file, relative to the current folder. Default: tomekit.config.ts
+  --force          Build without reading .tomekit/cache, then write it again.`;
 
 const OPTIONS = {
   config: { default: "tomekit.config.ts", type: "string" },
+  force: { default: false, type: "boolean" },
 } as const;
 
 type CliLogger = Pick<Console, "error" | "info" | "warn">;
@@ -123,7 +125,9 @@ function parseCommand(args: readonly string[]): Command {
     return { issue: `Unexpected argument "${rest.join(" ")}".` };
   }
 
-  return { command, config: parsed.values.config };
+  const { config, force } = parsed.values;
+
+  return { command, config, force };
 }
 
 /**
@@ -142,11 +146,14 @@ async function run(args: readonly string[], options: CliOptions) {
     return 1;
   }
 
-  const { command, config } = parsed;
+  const { command, config, force } = parsed;
   const configPath = path.resolve(root, config);
 
   if (command === "watch") {
-    await watch({ configPath, dev: true, rebuilds: true, root }, options);
+    await watch(
+      { configPath, dev: true, force, rebuilds: true, root },
+      options
+    );
 
     return 0;
   }
@@ -154,6 +161,7 @@ async function run(args: readonly string[], options: CliOptions) {
   const builder = new ContentBuilder({
     configPath,
     dev: false,
+    force,
     rebuilds: false,
     root,
   });
@@ -162,7 +170,7 @@ async function run(args: readonly string[], options: CliOptions) {
 }
 
 type Command =
-  | { command: "build" | "watch"; config: string }
+  | { command: "build" | "watch"; config: string; force: boolean }
   /** `undefined` when no command was given, so only the usage is shown. */
   | { issue: string | undefined };
 

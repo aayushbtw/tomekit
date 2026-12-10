@@ -63,7 +63,41 @@ export default defineConfig({
 });
 `;
 
+const counting = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.strictObject({ title: z.string() }),
+      transform: () => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+        return { body: \`run \${globalThis.tomekitTransforms}\` };
+      },
+    },
+  },
+});
+`;
+
 const HELLO = "---\ntitle: Hello\n---\n";
+
+async function setupCounting() {
+  globalThis.tomekitTransforms = 0;
+  onTestFinished(() => {
+    globalThis.tomekitTransforms = 0;
+  });
+
+  return await setup({
+    "content/posts/hello.md": HELLO,
+    "tomekit.config.ts": counting,
+  });
+}
+
+async function builtCode(root: string) {
+  return await readFile(path.join(root, ".tomekit", "content.js"), "utf-8");
+}
 
 function recorder() {
   const lines: string[] = [];
@@ -160,6 +194,25 @@ describe("tomekit build", () => {
     ).resolves.toBe(0);
   });
 
+  it("reruns every transform with --force, then reuses its results", async () => {
+    const { root } = await setupCounting();
+    const { logger } = recorder();
+
+    await run(["build"], { logger, root });
+    await run(["build"], { logger, root });
+
+    await expect(builtCode(root)).resolves.toContain('"run 1"');
+
+    await expect(run(["build", "--force"], { logger, root })).resolves.toBe(0);
+
+    await expect(builtCode(root)).resolves.toContain('"run 2"');
+
+    await run(["build"], { logger, root });
+
+    expect(globalThis.tomekitTransforms).toBe(2);
+    await expect(builtCode(root)).resolves.toContain('"run 2"');
+  });
+
   it("shows the usage for an unknown command", async () => {
     const { lines, logger } = recorder();
 
@@ -238,6 +291,21 @@ describe("tomekit watch", () => {
         return content.slugs();
       })
       .toStrictEqual(["hello"]);
+  });
+
+  it("reruns every transform with --force", async () => {
+    const { root } = await setupCounting();
+    const first = new AbortController();
+
+    await run(["watch"], {
+      logger: recorder().logger,
+      root,
+      signal: first.signal,
+    });
+    first.abort();
+    await startWatch(root, ["--force"]);
+
+    await expect(builtCode(root)).resolves.toContain('"run 2"');
   });
 
   it("rebuilds the module after a file changes", async () => {

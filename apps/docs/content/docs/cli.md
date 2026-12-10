@@ -14,5 +14,7 @@ tomekit watch   # build, then rebuild on every change, with dev set to true
 
 Both read `tomekit.config.ts` from the current folder, or the file `--config` names.
 
+`--force` builds without reading `.tomekit/cache`, so every transform runs again. It still writes the cache, so the next build without `--force` reuses the results. Use it when tomekit can't see a change, eg to a package linked from your workspace. [Caching](/transform#caching) lists those changes.
+
 - `tomekit build` checks content in CI without a Vite build.
 - For a tool that reads the `tomekit/content*` path in `tsconfig.json` but can't preload a module, run `tomekit build` or `tomekit watch` first. Node and Bun can build on their own, see [Register](/register).
