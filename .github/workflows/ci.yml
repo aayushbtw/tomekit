@@ -43,10 +43,16 @@ jobs:
       - run: vp run --filter tomekit build
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [24, 26]
+        include:
+          # `directory()` and `FileWatcher` behave differently on macOS, where fs.watch runs on FSEvents.
+          - os: macos-latest
+            node: 24
     steps:
       - uses: actions/checkout@v5
       - uses: voidzero-dev/setup-vp@v1.20.0
@@ -55,3 +61,30 @@ jobs:
           cache: true
           run-install: true
       - run: vp run --filter tomekit test
+
+  examples:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [react-router, solid-start, tanstack-start]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: voidzero-dev/setup-vp@v1.20.0
+        with:
+          node-version: 24
+          cache: true
+          run-install: true
+      - run: vp run --filter tomekit build
+      # Copied out of the repo, where `vp` would run the workspace's install and scripts instead of the example's.
+      - name: Build and check the example on this commit's tomekit
+        env:
+          EXAMPLE: ${{ matrix.example }}
+        run: |
+          app="$RUNNER_TEMP/$EXAMPLE"
+          cp -R "examples/$EXAMPLE" "$app"
+          cd "$app"
+          npm pkg set "dependencies.tomekit=file:$GITHUB_WORKSPACE/packages/tomekit"
+          vp install
+          vp run build
+          vp run check
