@@ -50,7 +50,8 @@ export default defineConfig({
 });
 `;
 
-const reading = `
+function reading(file: string) {
+  return `
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
 
@@ -62,12 +63,13 @@ export default defineConfig({
       loader: directory("content/posts"),
       schema: z.object({ title: z.string() }),
       transform: async (_source, { readFile }) => ({
-        body: await readFile("snippets/hello.ts", "utf-8"),
+        body: await readFile(${JSON.stringify(file)}, "utf-8"),
       }),
     },
   },
 });
 `;
+}
 
 declare global {
   var tomekitImports: number | undefined;
@@ -177,7 +179,7 @@ describe("the snapshot in .tomekit", () => {
   it("rebuilds after editing a file a transform read", async () => {
     const { root, write } = await createSnapshotProject({
       "snippets/hello.ts": "one",
-      "tomekit.config.ts": reading,
+      "tomekit.config.ts": reading("snippets/hello.ts"),
     });
 
     await record(root);
@@ -187,6 +189,34 @@ describe("the snapshot in .tomekit", () => {
 
     expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"two!"');
+  });
+
+  it("never replays a build whose transform read a symlink", async () => {
+    const { root } = await createSnapshotProject({
+      "elsewhere/hello.ts": "one",
+      "tomekit.config.ts": reading("snippets/hello.ts"),
+    });
+
+    await mkdir(path.join(root, "snippets"));
+    await symlink(
+      path.join(root, "elsewhere/hello.ts"),
+      path.join(root, "snippets/hello.ts")
+    );
+    await wait(50);
+    await build(root);
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it("never replays a build whose transform read a file outside the root", async () => {
+    const outside = await createProject({ "hello.ts": "one" });
+    const { root } = await createSnapshotProject({
+      "tomekit.config.ts": reading(path.join(outside.root, "hello.ts")),
+    });
+
+    await build(root);
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
   });
 
   it("never replays a build with a symlinked content folder", async () => {
