@@ -98,12 +98,9 @@ function byCollectionIssues<TPaths>(
     pathsIssues,
     expected,
   }: {
-    /** The option's value in a valid config, eg `{ posts: ["permalink"] }`. */
     example: string;
     isPaths: (paths: unknown) => paths is TPaths;
-    /** Problems with one collection's value, where `at` is eg `unique.posts`. */
     pathsIssues: (at: string, paths: TPaths) => string[];
-    /** What one collection's value must be, eg `an array of key paths`. */
     expected: string;
   }
 ): string[] {

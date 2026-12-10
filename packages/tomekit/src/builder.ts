@@ -168,13 +168,11 @@ async function generatedModuleFiles(root: string): Promise<Set<string>> {
   }
 }
 
-/** A loaded collection, as the checks across documents read and narrow it. */
 type CheckedCollection = Pick<
   CollectionResult,
   "broken" | "documents" | "skipped"
 > & { name: string };
 
-/** The collection without the documents a check left out, which count as broken from then on. */
 function leaveOut<TCollection extends CheckedCollection>(
   collection: TCollection,
   leftOut: ReadonlyMap<string, ReadonlySet<string>>
@@ -195,9 +193,9 @@ function leaveOut<TCollection extends CheckedCollection>(
 }
 
 /**
- * Leaves out the documents that repeat a unique value, then those whose
- * references don't resolve. Every build, not cached: a change in one document
- * can break or fix another, even in another collection.
+ * Unique runs first, so a reference to a document it leaves out fails too.
+ * Every build, not cached: a change in one document can break or fix another,
+ * even in another collection.
  */
 function checkDocuments<TCollection extends CheckedCollection>(
   loaded: readonly TCollection[],

@@ -24,7 +24,6 @@ interface SnapshotEnv {
   hash: string;
   /** Whether the build listed every name, eg with `Object.keys(process.env)`, so adding or removing any variable counts. */
   listed: boolean;
-  /** Sorted. */
   names: string[];
 }
 
@@ -176,7 +175,7 @@ class EnvReads {
     }
   }
 
-  /** What `writeSnapshot` stores, with the values in `env`, the environment as the build started. */
+  /** Hashes the values in `env`, the environment as the build started. */
   snapshotEnv(env: NodeJS.ProcessEnv): SnapshotEnv {
     const listed = this.#listed || this.#unrecorded;
 

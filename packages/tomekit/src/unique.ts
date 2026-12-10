@@ -16,7 +16,6 @@ interface UniqueResult {
   leftOut: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** The document that holds each value at one path. `1` and `"1"` are different keys, so a string never equals a number. */
 type Owners = Map<number | string, LoadedDocument>;
 
 /**

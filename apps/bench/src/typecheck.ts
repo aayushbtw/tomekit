@@ -21,7 +21,6 @@ const TOMEKIT = path.join(BIN, "tomekit");
 
 const TIMEOUT = 120_000;
 
-/** One site's TypeScript project inside a fixture, next to `.tomekit`. */
 interface Project {
   directory: string;
   size: number;
@@ -31,7 +30,7 @@ interface Project {
 
 interface CliSample {
   check: number;
-  /** Megabytes, as tsc reports them. */
+  /** Megabytes. */
   memory: number;
   total: number;
   wall: number;
@@ -39,8 +38,7 @@ interface CliSample {
 
 interface EditorSample {
   completion: number;
-  /** Slugs the completion inside `posts.get("` offered. */
-  completions: number;
+  slugsOffered: number;
   diagnostics: number;
   edit: number;
   hover: number;
@@ -64,7 +62,6 @@ interface TextDocument {
   version?: number;
 }
 
-/** What the bench sends with a `textDocument/*` message. */
 interface DocumentParams {
   contentChanges?: {
     range: { end: Position; start: Position };
@@ -132,7 +129,6 @@ function isNull(value: unknown): value is null {
   return value === null;
 }
 
-/** A `tsc --lsp --stdio` process, spoken to over JSON-RPC. */
 class LanguageServer {
   #buffer = Buffer.alloc(0);
   readonly #child: ChildProcessWithoutNullStreams;
@@ -321,7 +317,6 @@ const TSCONFIG = {
   include: ["usage.ts", "../.tomekit"],
 };
 
-/** The slugs `content.d.ts` lists for `posts`. */
 function slugCount(types: string): number {
   const union = /^ {2}"posts": (?<union>.*);$/mu.exec(types)?.groups?.union;
 
@@ -484,11 +479,11 @@ async function checkEditor({
     );
 
     // Not every `post-` label: without known slugs, tsc offers the literal already typed.
-    const completions = items.filter(
+    const slugsOffered = items.filter(
       (item) => isLabeled(item) && slugs.has(item.label)
     ).length;
 
-    if (size > 0 && completions === 0) {
+    if (size > 0 && slugsOffered === 0) {
       throw new Error(
         `completion inside posts.get(" offered no slugs: ${JSON.stringify(list).slice(0, 500)}`
       );
@@ -526,7 +521,7 @@ async function checkEditor({
       await assertClean(server, uri);
     });
 
-    return { completion, completions, diagnostics, edit, hover, start };
+    return { completion, diagnostics, edit, hover, slugsOffered, start };
   } finally {
     await server.close();
   }
@@ -594,7 +589,7 @@ const EDITOR: Metric[] = [
   {
     format: String,
     label: "Slugs offered",
-    value: ({ editor }) => editor.completions,
+    value: ({ editor }) => editor.slugsOffered,
   },
   { format: duration, label: "Hover", value: ({ editor }) => editor.hover },
   {

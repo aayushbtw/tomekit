@@ -6,7 +6,6 @@ import { checkUnique } from "../src/unique";
 import type { Unique } from "../src/unique";
 import type { ContentFields } from "../src/value";
 
-/** A document from `content/pages/<slug>.md`, located through its frontmatter when `text` is given. */
 function page(
   slug: string,
   metadata: ContentFields,

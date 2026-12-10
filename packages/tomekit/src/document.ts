@@ -133,7 +133,6 @@ function buildDocument(
   return { document, moduleImages, moduleText, module };
 }
 
-/** A document a collection kept, as the checks across documents read it. */
 interface LoadedDocument {
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
