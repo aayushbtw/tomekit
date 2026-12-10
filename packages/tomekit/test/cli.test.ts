@@ -1,5 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
@@ -194,20 +195,26 @@ describe("tomekit watch", () => {
       );
     }
 
+    // macOS starts a watcher asynchronously, so a write right after a rebuild's `watch` can go unseen.
+    async function settled(text: string) {
+      await expect.poll(built, { timeout: 5000 }).toContain(text);
+      await wait(300);
+    }
+
     await run(["watch"], {
       logger,
       root: project.root,
       signal: controller.signal,
     });
-    await expect(built()).resolves.toContain('"none"');
+    await settled('"none"');
 
     await project.write({ "snippets/deep/hello.ts": "one" });
-    await expect.poll(built).toContain('"one"');
+    await settled('"one"');
 
     await rm(snippet);
-    await expect.poll(built).toContain('"none"');
+    await settled('"none"');
 
     await project.write({ "snippets/deep/hello.ts": "two" });
-    await expect.poll(built).toContain('"two"');
+    await settled('"two"');
   });
 });
