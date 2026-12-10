@@ -5,7 +5,7 @@ section: Tools
 order: 2
 ---
 
-Every build writes the generated module to `.tomekit/content.js`, next to its types. The file imports nothing, so a plain Node or Bun process can read the same typed collections through `tomekit/content`. Use it where the Vite plugin can't reach:
+Every build writes the generated module to `.tomekit/content.js`, next to its types. The file holds your documents and the code that reads them, so a Node or Bun process can read the same typed collections through `tomekit/content`. Use it where the Vite plugin can't reach:
 
 - `vite.config.ts`, eg to list every post to prerender. Vite loads its config before any plugin runs.
 - Build steps that run on their own, eg a search index, Open Graph images, or uploading content elsewhere.
@@ -86,3 +86,5 @@ bun --preload tomekit/register scripts/search-index.ts
 ## Other tools
 
 For a tool that reads the `tsconfig.json` path but can't preload a module, build the file first with the [CLI](/cli).
+
+The file imports each image a transform reads with [`image`](/transform#images), so a tool that reads it must handle image imports. `tomekit/register` gives each image its absolute path, and so does Bun. Plain `node` without `tomekit/register` fails on the import.

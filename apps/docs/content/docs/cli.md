@@ -18,3 +18,4 @@ Both read `tomekit.config.ts` from the current folder, or the file `--config` na
 
 - `tomekit build` checks content in CI without a Vite build.
 - For a tool that reads the `tomekit/content*` path in `tsconfig.json` but can't preload a module, run `tomekit build` or `tomekit watch` first. Node and Bun can build on their own, see [Register](/register).
+- When a transform reads an image with [`image`](/transform#images), `.tomekit/content.js` imports it, so the tool must handle image imports. Vite, `tomekit/register` and Bun do. Plain `node` doesn't.

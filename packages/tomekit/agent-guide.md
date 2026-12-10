@@ -81,6 +81,7 @@ if (posts.has(params.slug)) posts.get(params.slug); // has narrows to a slug
 - **Render Markdown in `transform`**, never in a page or request handler. It runs once per document at build time.
 - **`transform` returns only `metadata` and/or `body`**; what it leaves out stays. Put derived values, eg `url` or `headings`, inside `metadata`.
 - **`transform` returns data only**: plain objects, arrays, strings, numbers, booleans, `null`, `Date`, `Map`, `Set`, `URL`, `RegExp`. Functions and class instances fail the build.
+- **Frontmatter images go through `image()`**: `transform: async ({ metadata }, { image }) => ({ metadata: { ...metadata, cover: await image(metadata.cover) } })` for `cover: ./cover.jpg`, a path relative to the document's file. It returns `ImageInfo`, `{ src, width, height, format }`, with `src` the URL to render; a missing or unreadable image fails the build. For an optional field, call it only when set. It doesn't resize, convert or make placeholders: use the app's image tool, eg `vite-imagetools`.
 - **`transform` must be pure.** Results are cached per entry in `.tomekit/cache`. Fetch anything else, eg an API or git dates, in a loader and pass it in as metadata.
 - **No side effects in the config.** When nothing changed, `vite build`, `tomekit build` and `tomekit/register` reuse `.tomekit` without importing it.
 - **Drafts: `skip()`**, not a filter at read time. Skipped documents are gone from `documents()`, `slugs()` and the types.
