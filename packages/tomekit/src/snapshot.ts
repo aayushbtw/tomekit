@@ -188,6 +188,10 @@ class EnvReads {
   }
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isString);
+}
+
 function isSnapshotEnv(value: unknown): value is SnapshotEnv {
   return (
     isPlainObject(value) &&
@@ -196,8 +200,7 @@ function isSnapshotEnv(value: unknown): value is SnapshotEnv {
     "listed" in value &&
     isBoolean(value.listed) &&
     "names" in value &&
-    Array.isArray(value.names) &&
-    value.names.every(isString)
+    isStringArray(value.names)
   );
 }
 
@@ -205,10 +208,7 @@ function isInput(value: unknown): value is Input {
   return (
     Array.isArray(value) &&
     isString(value[0]) &&
-    (value.length === 1 ||
-      (value.length === 2 &&
-        Array.isArray(value[1]) &&
-        value[1].every(isString)))
+    (value.length === 1 || (value.length === 2 && isStringArray(value[1])))
   );
 }
 
@@ -222,13 +222,11 @@ function isSnapshot(value: unknown): value is Snapshot {
     "documents" in value &&
     isNumber(value.documents) &&
     "images" in value &&
-    Array.isArray(value.images) &&
-    value.images.every(isString) &&
+    isStringArray(value.images) &&
     "started" in value &&
     isNumber(value.started) &&
     "warnings" in value &&
-    Array.isArray(value.warnings) &&
-    value.warnings.every(isString) &&
+    isStringArray(value.warnings) &&
     "inputs" in value &&
     Array.isArray(value.inputs) &&
     value.inputs.every(isInput) &&
