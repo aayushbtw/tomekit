@@ -169,7 +169,6 @@ export default defineConfig({
 });
 `;
 
-// Counts transform runs, and makes each post's body its snippet's text.
 const reading = `
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};

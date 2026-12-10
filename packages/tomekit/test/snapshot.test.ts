@@ -50,7 +50,6 @@ export default defineConfig({
 });
 `;
 
-// Makes the body of every post the text of `snippets/hello.ts`.
 const reading = `
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};

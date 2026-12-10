@@ -51,7 +51,6 @@ interface CacheRecord {
   /** The output as `serialize` wrote it, when it is JSON. */
   json?: string;
   module?: string;
-  /** The files the transform read, when it read any. */
   reads?: FileStat[];
   setsSlug: boolean;
   /** The reason the transform skipped the document, or `null` when it gave none. */

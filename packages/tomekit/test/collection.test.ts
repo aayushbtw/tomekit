@@ -562,7 +562,7 @@ describe(loadCollection, () => {
   it("fails the entry on a file that does not exist, and still reports the read", async () => {
     const { root } = await createProject({});
 
-    const { errors, reads } = await loadCollection(
+    const { errors, readFiles } = await loadCollection(
       "posts",
       defineCollection({
         loader: loader([hello]),
@@ -578,7 +578,7 @@ describe(loadCollection, () => {
     expect(messages(errors)).toStrictEqual([
       'content/posts/hello.md: readFile("missing.ts") points at a file that does not exist. Pass a path relative to the project root, eg next to `file.path`.',
     ]);
-    expect([...reads]).toStrictEqual([path.join(root, "missing.ts")]);
+    expect([...readFiles]).toStrictEqual([path.join(root, "missing.ts")]);
   });
 
   it("records the slugs it skipped, with their reasons, and the ones with errors", async () => {

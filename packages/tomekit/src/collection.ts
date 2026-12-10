@@ -29,10 +29,9 @@ import { validate } from "./validate";
 import { assertContentValue, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
 
-/** A file's stats, relative to the root: only the path when it was missing. */
 type FileStat =
-  | readonly [file: string]
-  | readonly [file: string, size: number, mtimeMs: number, ctimeMs: number];
+  | readonly [relative: string]
+  | readonly [relative: string, size: number, mtimeMs: number, ctimeMs: number];
 
 /** A document as the build needs it: its output, serialized for the generated module, and where it came from. */
 interface BuiltDocument {
@@ -45,7 +44,6 @@ interface BuiltDocument {
   /** The file the body points at, relative to the root, when the body is a module. */
   module: string | undefined;
   output: ContentValue | Skipped;
-  /** Every file the transform read through `readFile`, in the order it first read them. */
   reads: FileStat[];
   /** Computed before the transform, so lookups work whatever it returns. */
   slug: string;
@@ -73,8 +71,7 @@ interface CollectionResult {
   errors: ContentError[];
   /** Whether `load` threw or returned no `entries` array. */
   failed: boolean;
-  /** Absolute paths of every file a transform read, including reused ones and ones whose transform threw. */
-  reads: ReadonlySet<string>;
+  readFiles: ReadonlySet<string>;
   /** Slugs a transform skipped, with the reason it gave. */
   skipped: Map<string, string | undefined>;
   /** Every `watch` call `load` made, including before it threw. */
@@ -193,15 +190,35 @@ async function areUnchanged(
   return reads.every((read, index) => isUnchanged(read, stats[index]));
 }
 
+function isFresh(
+  document: BuiltDocument,
+  root: string
+): true | Promise<boolean> {
+  return document.reads.length === 0 || areUnchanged(document.reads, root);
+}
+
 function isMissing(cause: unknown): boolean {
   return cause instanceof Error && "code" in cause && cause.code === "ENOENT";
 }
 
-/** `readFile` for one transform: records each file's stats in `recorded` once, and its absolute path in `reads`. */
+async function statThenRead(
+  handle: FileHandle,
+  encoding: "utf-8" | undefined
+): Promise<[Stats, Uint8Array | string]> {
+  const stats = await handle.stat();
+
+  const contents =
+    encoding === undefined
+      ? await handle.readFile()
+      : await handle.readFile(encoding);
+
+  return [stats, contents];
+}
+
 function fileReader(
   root: string,
   recorded: Map<string, FileStat>,
-  reads: Set<string>
+  readFiles: Set<string>
 ): TransformContext["readFile"] {
   function record(relative: string, stats: Stats | undefined) {
     if (!recorded.has(relative)) {
@@ -217,7 +234,7 @@ function fileReader(
   ): Promise<Uint8Array | string> {
     const absolute = path.resolve(root, file);
     const relative = path.relative(root, absolute);
-    reads.add(absolute);
+    readFiles.add(absolute);
 
     let handle: FileHandle;
 
@@ -230,12 +247,10 @@ function fileReader(
     }
 
     try {
-      // Before reading, so the stats never describe newer bytes than were read.
-      record(relative, await handle.stat());
+      const [stats, contents] = await statThenRead(handle, encoding);
+      record(relative, stats);
 
-      return encoding === undefined
-        ? await handle.readFile()
-        : await handle.readFile(encoding);
+      return contents;
     } finally {
       await handle.close();
     }
@@ -316,13 +331,12 @@ async function transformSource(
   {
     dev,
     profile,
-    reads,
+    readFiles,
     root,
   }: {
     dev: boolean;
     profile?: Profile;
-    /** Receives each read file's absolute path as the transform reads it. */
-    reads: Set<string>;
+    readFiles: Set<string>;
     root: string;
   }
 ): Promise<Transformed> {
@@ -335,7 +349,7 @@ async function transformSource(
       ? collection.transform(source, {
           collection: name,
           dev,
-          readFile: fileReader(root, recorded, reads),
+          readFile: fileReader(root, recorded, readFiles),
           skip,
         })
       : {}
@@ -380,7 +394,6 @@ function failure(subject: ContentSubject, cause: unknown): EntryResult {
   };
 }
 
-/** Validates and transforms an entry no cached result covers, and caches its document under `entryHash`. */
 async function buildEntry(
   name: string,
   collection: CollectionConfig,
@@ -393,7 +406,7 @@ async function buildEntry(
     locate,
     metadata,
     profile,
-    reads,
+    readFiles,
     root,
     subject,
   }: {
@@ -404,7 +417,7 @@ async function buildEntry(
     locate: Locate | undefined;
     metadata: ContentValue;
     profile: Profile | undefined;
-    reads: Set<string>;
+    readFiles: Set<string>;
     root: string;
     subject: ContentSubject;
   }
@@ -436,7 +449,7 @@ async function buildEntry(
     transformed = await transformSource(name, collection, source, {
       dev,
       profile,
-      reads,
+      readFiles,
       root,
     });
   } catch (error) {
@@ -467,7 +480,7 @@ async function loadEntry(
     cache,
     dev,
     profile,
-    reads,
+    readFiles,
     root,
     stable,
   }: {
@@ -475,7 +488,7 @@ async function loadEntry(
     cache?: EntryCache;
     dev: boolean;
     profile?: Profile;
-    reads: Set<string>;
+    readFiles: Set<string>;
     root: string;
     stable: boolean;
   }
@@ -503,8 +516,8 @@ async function loadEntry(
   function reuse(document: BuiltDocument): EntryResult {
     profile?.reuse("transform");
 
-    for (const [read] of document.reads) {
-      reads.add(path.resolve(root, read));
+    for (const [relative] of document.reads) {
+      readFiles.add(path.resolve(root, relative));
     }
 
     return { document: { ...document, locate } };
@@ -515,11 +528,9 @@ async function loadEntry(
     cached !== undefined &&
     stableEntryHashes.get(entry) === cached.hash
   ) {
-    // Checked inline, so an entry whose transform read nothing reuses without an await.
-    if (
-      cached.document.reads.length === 0 ||
-      (await areUnchanged(cached.document.reads, root))
-    ) {
+    const fresh = isFresh(cached.document, root);
+
+    if (fresh === true || (await fresh)) {
       return reuse(cached.document);
     }
 
@@ -542,13 +553,12 @@ async function loadEntry(
           remembered(entry, entryHashOf(entry, metadata), stable)
         );
 
-  if (
-    cached !== undefined &&
-    cached.hash === entryHash &&
-    (cached.document.reads.length === 0 ||
-      (await areUnchanged(cached.document.reads, root)))
-  ) {
-    return reuse(cached.document);
+  if (cached !== undefined && cached.hash === entryHash) {
+    const fresh = isFresh(cached.document, root);
+
+    if (fresh === true || (await fresh)) {
+      return reuse(cached.document);
+    }
   }
 
   return await buildEntry(name, collection, entry, {
@@ -559,7 +569,7 @@ async function loadEntry(
     locate,
     metadata,
     profile,
-    reads,
+    readFiles,
     root,
     subject,
   });
@@ -573,14 +583,13 @@ async function loadCollection(
     cache,
     dev = false,
     profile,
-    reads = new Set(),
+    readFiles = new Set(),
     watched = [],
   }: {
     cache?: EntryCache;
     dev?: boolean;
     profile?: Profile;
-    /** Receives each file a transform reads, as an absolute path, as it happens, like `watched`. */
-    reads?: Set<string>;
+    readFiles?: Set<string>;
     /** Receives each `watch` call as it happens, so a caller can match changes while `load` runs. */
     watched?: WatchGroup[];
   } = {}
@@ -622,7 +631,7 @@ async function loadCollection(
         ),
       ],
       failed: true,
-      reads,
+      readFiles,
       skipped: new Map(),
       warnings: [],
       watched,
@@ -644,7 +653,7 @@ async function loadCollection(
         ),
       ],
       failed: true,
-      reads,
+      readFiles,
       skipped: new Map(),
       warnings: [],
       watched,
@@ -678,7 +687,7 @@ async function loadCollection(
         cache,
         dev,
         profile,
-        reads,
+        readFiles,
         root,
         stable,
       });
@@ -729,7 +738,7 @@ async function loadCollection(
     documents,
     errors,
     failed: false,
-    reads,
+    readFiles,
     skipped,
     warnings: [...(loaded.warnings ?? [])],
     watched,

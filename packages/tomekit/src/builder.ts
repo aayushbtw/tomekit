@@ -147,8 +147,7 @@ class ContentBuilder {
   readonly #watched = new Map<string, readonly WatchGroup[]>();
   /** `watch` calls from loads still running, so a change during a slow `load` still reruns it. */
   readonly #pending = new Map<string, WatchGroup[]>();
-  /** Each collection's files read by its last `load`'s transforms, filled while it runs. */
-  readonly #reads = new Map<string, ReadonlySet<string>>();
+  readonly #readFiles = new Map<string, ReadonlySet<string>>();
   /** Bumped on every change, so a build that started before it doesn't keep stale results. */
   #version = 0;
   #build: Promise<Build> | undefined;
@@ -195,8 +194,8 @@ class ContentBuilder {
       }
     }
 
-    for (const reads of this.#reads.values()) {
-      for (const file of reads) {
+    for (const readFiles of this.#readFiles.values()) {
+      for (const file of readFiles) {
         add(file, []);
       }
     }
@@ -241,8 +240,8 @@ class ContentBuilder {
         ...[...this.#watched, ...this.#pending].flatMap(([name, groups]) =>
           groups.some((group) => matches(file, group)) ? [name] : []
         ),
-        ...[...this.#reads].flatMap(([name, reads]) =>
-          reads.has(file) ? [name] : []
+        ...[...this.#readFiles].flatMap(([name, readFiles]) =>
+          readFiles.has(file) ? [name] : []
         ),
       ];
 
@@ -354,11 +353,11 @@ class ContentBuilder {
         const cache = await this.#cacheOf(name, saved);
         const reused = this.#results.get(name);
         const watched: WatchGroup[] = [];
-        const reads = new Set<string>();
+        const readFiles = new Set<string>();
 
         if (reused === undefined) {
           this.#pending.set(name, watched);
-          this.#reads.set(name, reads);
+          this.#readFiles.set(name, readFiles);
         }
 
         const result =
@@ -367,7 +366,7 @@ class ContentBuilder {
             cache,
             dev,
             profile,
-            reads,
+            readFiles,
             watched,
           }));
 
@@ -403,10 +402,10 @@ class ContentBuilder {
 
     profile?.lap("collections");
 
-    for (const name of [...this.#watched.keys(), ...this.#reads.keys()]) {
+    for (const name of [...this.#watched.keys(), ...this.#readFiles.keys()]) {
       if (!Object.hasOwn(config.collections, name)) {
         this.#watched.delete(name);
-        this.#reads.delete(name);
+        this.#readFiles.delete(name);
       }
     }
 

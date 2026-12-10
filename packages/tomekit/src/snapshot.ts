@@ -24,7 +24,6 @@ interface Snapshot {
   documents: number;
   inputs: Input[];
   key: string;
-  /** The stats of each file the build wrote. */
   outputs: FileStat[];
   /** When the build started, by the file system's clock. */
   started: number;
