@@ -671,7 +671,7 @@ function defineConfig<
     };
   };
   /** Metadata fields that hold slugs of another collection, eg `{ posts: { author: "authors" } }`. A slug that no document has fails the build. */
-  references?: TReferences;
+  references?: TReferences & UnknownKeys<TReferences, TSchemas>;
   /** Metadata fields whose values no two documents in a collection may share, eg `{ posts: ["permalink"] }`. A repeated value fails the build. */
   unique?: TUnique & UnknownKeys<TUnique, TSchemas>;
 }): Config<InferredCollections<TSchemas, TOutputs, TFiles>, TReferences>;

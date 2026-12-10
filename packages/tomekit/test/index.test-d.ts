@@ -589,6 +589,11 @@ export const uniqueNothing = defineConfig({
 
 export const mixedCollections = defineConfig({
   collections: { articles },
+  references: {
+    articles: { permalink: "articles" },
+    // @ts-expect-error references are keyed by a collection in the config, next to one that is
+    tags: { permalink: "articles" },
+  },
   unique: {
     articles: ["permalink"],
     // @ts-expect-error unique fields are keyed by a collection in the config, next to one that is
