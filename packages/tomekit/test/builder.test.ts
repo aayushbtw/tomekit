@@ -169,6 +169,28 @@ export default defineConfig({
 });
 `;
 
+// Counts transform runs, and makes each post's body its snippet's text.
+const reading = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ draft: z.boolean().optional(), title: z.string() }),
+      transform: async ({ metadata, slug }, { readFile, skip }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+
+        return metadata.draft
+          ? skip("draft")
+          : { body: await readFile(\`snippets/\${slug}.ts\`, "utf-8") };
+      },
+    },
+  },
+});
+`;
+
 declare global {
   var tomekitGate: Promise<void> | undefined;
   var tomekitImports: number | undefined;
@@ -408,6 +430,29 @@ export default defineConfig({
     expect(changed("data/other.json")).toBe(false);
   });
 
+  it("watches a file a transform read, and rebuilds when it changes", async () => {
+    const { builder, changed, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "snippets/hello.ts": "one",
+      "tomekit.config.ts": reading,
+    });
+
+    const first = await builder.load();
+    await project.write({ "snippets/hello.ts": "two!" });
+
+    expect({
+      changed: changed("snippets/hello.ts"),
+      watched: builder.watchFiles.includes(
+        path.join(project.root, "snippets/hello.ts")
+      ),
+    }).toStrictEqual({ changed: true, watched: true });
+
+    const next = await builder.load();
+
+    expect(first.code).toContain('"one"');
+    expect(next.code).toContain('"two!"');
+  });
+
   it("leaves files out only for the watch call that excluded them", async () => {
     const { builder, changed } = await createBuilder({
       "content/guide.md": HELLO,
@@ -573,6 +618,20 @@ describe("the cache in .tomekit", () => {
 
     expect(edited.transforms).toBe(1);
     expect(edited.code).toContain('"Hi!"');
+  });
+
+  it("reruns in a new process only the transform that read an edited file", async () => {
+    const { root, write } = await createCachedProject({
+      "snippets/hello.ts": "one",
+      "tomekit.config.ts": reading,
+    });
+
+    const cold = await buildInNewProcess(root);
+    await write({ "snippets/hello.ts": "two!" });
+    const edited = await buildInNewProcess(root);
+
+    expect([cold.transforms, edited.transforms]).toStrictEqual([2, 1]);
+    expect(edited.code).toContain('"two!"');
   });
 
   it.each(["tomekit.config.ts", "suffix.ts", "pnpm-lock.yaml"])(

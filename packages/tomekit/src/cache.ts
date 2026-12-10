@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { isFile } from "./collection";
-import type { BuiltDocument, EntryCache } from "./collection";
+import { isFile, isFileStat } from "./collection";
+import type { BuiltDocument, EntryCache, FileStat } from "./collection";
 import { replaceFile } from "./generate";
 import { isBoolean, isNumber, isPrimitive, isString } from "./kind";
 import { serialize } from "./serialize";
@@ -51,6 +51,8 @@ interface CacheRecord {
   /** The output as `serialize` wrote it, when it is JSON. */
   json?: string;
   module?: string;
+  /** The files the transform read, when it read any. */
+  reads?: FileStat[];
   setsSlug: boolean;
   /** The reason the transform skipped the document, or `null` when it gave none. */
   skip?: string | null;
@@ -144,7 +146,9 @@ function isCacheRecord(value: unknown): value is CacheRecord {
     !("slug" in value && isString(value.slug)) ||
     !("setsSlug" in value && isBoolean(value.setsSlug)) ||
     ("file" in value && !isString(value.file)) ||
-    ("module" in value && !isString(value.module))
+    ("module" in value && !isString(value.module)) ||
+    ("reads" in value &&
+      !(Array.isArray(value.reads) && value.reads.every(isFileStat)))
   ) {
     return false;
   }
@@ -310,8 +314,16 @@ function decode(value: Encoded): ContentValue {
 }
 
 function recordOf(document: BuiltDocument, hash: string): CacheRecord {
-  const { file, module, output, serialized, setsSlug, slug } = document;
-  const record: CacheRecord = { file, hash, module, setsSlug, slug };
+  const { file, module, output, reads, serialized, setsSlug, slug } = document;
+
+  const record: CacheRecord = {
+    file,
+    hash,
+    module,
+    reads: reads.length === 0 ? undefined : reads,
+    setsSlug,
+    slug,
+  };
 
   if (output instanceof Skipped) {
     return { ...record, skip: output[REASON] ?? null };
@@ -323,8 +335,18 @@ function recordOf(document: BuiltDocument, hash: string): CacheRecord {
 }
 
 function documentOf(record: CacheRecord): BuiltDocument {
-  const { file, json, module, setsSlug, skip, slug, value } = record;
-  const shared = { file, locate: undefined, module, setsSlug, slug };
+  const {
+    file,
+    json,
+    module,
+    reads = [],
+    setsSlug,
+    skip,
+    slug,
+    value,
+  } = record;
+
+  const shared = { file, locate: undefined, module, reads, setsSlug, slug };
 
   if (json !== undefined) {
     const output: unknown = JSON.parse(json);

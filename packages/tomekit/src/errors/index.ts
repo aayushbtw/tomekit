@@ -14,6 +14,8 @@ export { MisplacedModuleError } from "./misplaced-module-error";
 
 export { MissingDefaultExportError } from "./missing-default-export-error";
 
+export { MissingFileError } from "./missing-file-error";
+
 export { MissingModuleError } from "./missing-module-error";
 
 export { MissingPluginError } from "./missing-plugin-error";

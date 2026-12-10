@@ -3,17 +3,21 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readCache, writeCache } from "../src/cache";
-import type { BuiltDocument } from "../src/collection";
+import type { BuiltDocument, FileStat } from "../src/collection";
 import { serialize } from "../src/serialize";
 import type { ContentValue } from "../src/value";
 import { createProject } from "./project";
 
-function documentOf(output: ContentValue): BuiltDocument {
+function documentOf(
+  output: ContentValue,
+  reads: FileStat[] = []
+): BuiltDocument {
   return {
     file: undefined,
     locate: undefined,
     module: undefined,
     output,
+    reads,
     serialized: serialize(output),
     setsSlug: false,
     slug: "one",
@@ -55,5 +59,25 @@ describe("writeCache and readCache", () => {
     });
 
     expect(read.get("one")?.document).toStrictEqual(documentOf(output));
+  });
+
+  it("give back the files a transform read, with their stats or as missing", async () => {
+    const project = await createProject({});
+    const file = path.join(project.root, "cache.json");
+    const reads: FileStat[] = [["snippet.ts", 12, 1.5, 2.25], ["gone.ts"]];
+
+    const cache = new Map([
+      ["one", { document: documentOf("text", reads), hash: "h" }],
+    ]);
+
+    await writeCache(file, { cache, collection: "posts", key: "k" });
+
+    const read = await readCache(file, {
+      collection: "posts",
+      key: "k",
+      root: project.root,
+    });
+
+    expect(read.get("one")?.document.reads).toStrictEqual(reads);
   });
 });

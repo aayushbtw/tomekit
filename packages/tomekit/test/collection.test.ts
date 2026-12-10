@@ -1,9 +1,12 @@
+import path from "node:path";
+
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadCollection } from "../src/collection";
 import type { EntryCache } from "../src/collection";
 import {
+  MissingFileError,
   MissingModuleError,
   TransformResultError,
   UnknownTransformFieldError,
@@ -14,6 +17,7 @@ import type { CollectionConfig, Entry, Loader, LoadResult } from "../src/index";
 import { fileModule } from "../src/module";
 import { LOCATE } from "../src/parse";
 import type { LocatedEntry } from "../src/parse";
+import { createProject } from "./project";
 
 const ROOT = "/project";
 
@@ -484,6 +488,97 @@ describe(loadCollection, () => {
       "content/posts/hello.md: no heading",
     ]);
     expect(errors[0]?.cause).toBeInstanceOf(Error);
+  });
+
+  it("reads a file for the transform as bytes or as text", async () => {
+    const { root } = await createProject({ "snippet.ts": "const a = 1;\n" });
+
+    const { documents } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: loader([hello]),
+        schema,
+        transform: async (_source, { readFile }) => ({
+          body: {
+            bytes: new TextDecoder().decode(await readFile("snippet.ts")),
+            text: await readFile("snippet.ts", "utf-8"),
+          },
+        }),
+      }),
+      root
+    );
+
+    expect(outputs(documents)).toMatchObject([
+      { body: { bytes: "const a = 1;\n", text: "const a = 1;\n" } },
+    ]);
+  });
+
+  it("reruns a cached entry's transform when a file it read changes, or one it found missing appears", async () => {
+    const { root, write } = await createProject({});
+    const cache: EntryCache = new Map();
+    let runs = 0;
+
+    const snippets = defineCollection({
+      loader: loader([hello]),
+      schema,
+      transform: async (_source, { readFile }) => {
+        runs += 1;
+
+        try {
+          return { body: await readFile("snippet.ts", "utf-8") };
+        } catch (error) {
+          if (error instanceof MissingFileError) {
+            return { body: "none" };
+          }
+
+          throw error;
+        }
+      },
+    });
+
+    async function build() {
+      const { documents } = await loadCollection("posts", snippets, root, {
+        cache,
+      });
+
+      return { body: outputs(documents), runs };
+    }
+
+    const missing = await build();
+    const unchanged = await build();
+    await write({ "snippet.ts": "a" });
+    const appeared = await build();
+    await write({ "snippet.ts": "bb" });
+    const edited = await build();
+
+    expect([missing, unchanged, appeared, edited]).toMatchObject([
+      { body: [{ body: "none" }], runs: 1 },
+      { body: [{ body: "none" }], runs: 1 },
+      { body: [{ body: "a" }], runs: 2 },
+      { body: [{ body: "bb" }], runs: 3 },
+    ]);
+  });
+
+  it("fails the entry on a file that does not exist, and still reports the read", async () => {
+    const { root } = await createProject({});
+
+    const { errors, reads } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: loader([hello]),
+        schema,
+        transform: async (_source, { readFile }) => ({
+          body: await readFile("missing.ts", "utf-8"),
+        }),
+      }),
+      root
+    );
+
+    expect(errors[0]?.cause).toBeInstanceOf(MissingFileError);
+    expect(messages(errors)).toStrictEqual([
+      'content/posts/hello.md: readFile("missing.ts") points at a file that does not exist. Pass a path relative to the project root, eg next to `file.path`.',
+    ]);
+    expect([...reads]).toStrictEqual([path.join(root, "missing.ts")]);
   });
 
   it("records the slugs it skipped, with their reasons, and the ones with errors", async () => {

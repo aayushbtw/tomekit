@@ -6,6 +6,8 @@ import path from "node:path";
 
 import type { WatchTarget } from "./builder";
 import { foldersUp, LOCKFILES } from "./cache";
+import { fileStatOf, isFileStat, isUnchanged } from "./collection";
+import type { FileStat } from "./collection";
 import { isNumber, isString } from "./kind";
 import { isPlainObject } from "./value";
 
@@ -17,17 +19,13 @@ type Input =
   | readonly [file: string]
   | readonly [file: string, entries: readonly string[]];
 
-/** A file the build wrote, relative to the root: only the path when it was missing. */
-type OutputStat =
-  | readonly [file: string]
-  | readonly [file: string, size: number, mtimeMs: number, ctimeMs: number];
-
 /** What a build replays when none of its inputs changed. */
 interface Snapshot {
   documents: number;
   inputs: Input[];
   key: string;
-  outputs: OutputStat[];
+  /** The stats of each file the build wrote. */
+  outputs: FileStat[];
   /** When the build started, by the file system's clock. */
   started: number;
   warnings: string[];
@@ -41,18 +39,6 @@ function isInput(value: unknown): value is Input {
       (value.length === 2 &&
         Array.isArray(value[1]) &&
         value[1].every(isString)))
-  );
-}
-
-function isOutputStat(value: unknown): value is OutputStat {
-  return (
-    Array.isArray(value) &&
-    isString(value[0]) &&
-    (value.length === 1 ||
-      (value.length === 4 &&
-        isNumber(value[1]) &&
-        isNumber(value[2]) &&
-        isNumber(value[3])))
   );
 }
 
@@ -73,7 +59,7 @@ function isSnapshot(value: unknown): value is Snapshot {
     value.inputs.every(isInput) &&
     "outputs" in value &&
     Array.isArray(value.outputs) &&
-    value.outputs.every(isOutputStat)
+    value.outputs.every(isFileStat)
   );
 }
 
@@ -93,21 +79,6 @@ function lstatOf(file: string): Stats | undefined {
   } catch {
     return undefined;
   }
-}
-
-function isUnchanged(output: OutputStat, stats: Stats | undefined): boolean {
-  if (output.length === 1 || stats === undefined) {
-    return output.length === 1 && stats === undefined;
-  }
-
-  const [, size, mtimeMs, ctimeMs] = output;
-
-  // ctime too: it changes on every write, even one that keeps the size and the mtime.
-  return (
-    stats.size === size &&
-    stats.mtimeMs === mtimeMs &&
-    stats.ctimeMs === ctimeMs
-  );
 }
 
 /** HFS+ and FAT keep whole seconds, hence the wider window. */
@@ -455,14 +426,9 @@ function writeSnapshot(
     documents,
     inputs,
     key,
-    outputs: outputs.map((output): OutputStat => {
-      const relative = relativeTo(root, output);
-      const stats = statOf(output);
-
-      return stats === undefined
-        ? [relative]
-        : [relative, stats.size, stats.mtimeMs, stats.ctimeMs];
-    }),
+    outputs: outputs.map((output) =>
+      fileStatOf(relativeTo(root, output), statOf(output))
+    ),
     started,
     warnings: [...warnings],
   };

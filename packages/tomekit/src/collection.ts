@@ -1,19 +1,23 @@
 import { hash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { open, stat } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 import { hasStableEntries } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
-import { ContentError, MissingModuleError } from "./errors";
+import { ContentError, MissingFileError, MissingModuleError } from "./errors";
+import type { ContentSubject } from "./errors";
 import type {
   CollectionConfig,
   Entry,
   LoadContext,
   LoadResult,
   Source,
+  TransformContext,
 } from "./index";
-import { isString } from "./kind";
+import { isNumber, isString } from "./kind";
 import { isLocated, LOCATE } from "./parse";
 import type { Locate } from "./parse";
 import { PROFILE, timed } from "./profile";
@@ -24,6 +28,11 @@ import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
 import { assertContentValue, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
+
+/** A file's stats, relative to the root: only the path when it was missing. */
+type FileStat =
+  | readonly [file: string]
+  | readonly [file: string, size: number, mtimeMs: number, ctimeMs: number];
 
 /** A document as the build needs it: its output, serialized for the generated module, and where it came from. */
 interface BuiltDocument {
@@ -36,6 +45,8 @@ interface BuiltDocument {
   /** The file the body points at, relative to the root, when the body is a module. */
   module: string | undefined;
   output: ContentValue | Skipped;
+  /** Every file the transform read through `readFile`, in the order it first read them. */
+  reads: FileStat[];
   /** Computed before the transform, so lookups work whatever it returns. */
   slug: string;
   /** Whether the metadata sets `slug`, rather than the loader choosing it. */
@@ -62,6 +73,8 @@ interface CollectionResult {
   errors: ContentError[];
   /** Whether `load` threw or returned no `entries` array. */
   failed: boolean;
+  /** Absolute paths of every file a transform read, including reused ones and ones whose transform threw. */
+  reads: ReadonlySet<string>;
   /** Slugs a transform skipped, with the reason it gave. */
   skipped: Map<string, string | undefined>;
   /** Every `watch` call `load` made, including before it threw. */
@@ -128,6 +141,109 @@ async function isFile(file: string): Promise<boolean> {
   }
 }
 
+async function statIfPresent(file: string): Promise<Stats | undefined> {
+  try {
+    return await stat(file);
+  } catch {
+    return undefined;
+  }
+}
+
+function isFileStat(value: unknown): value is FileStat {
+  return (
+    Array.isArray(value) &&
+    isString(value[0]) &&
+    (value.length === 1 ||
+      (value.length === 4 &&
+        isNumber(value[1]) &&
+        isNumber(value[2]) &&
+        isNumber(value[3])))
+  );
+}
+
+function fileStatOf(file: string, stats: Stats | undefined): FileStat {
+  return stats === undefined
+    ? [file]
+    : [file, stats.size, stats.mtimeMs, stats.ctimeMs];
+}
+
+function isUnchanged(fileStat: FileStat, stats: Stats | undefined): boolean {
+  if (fileStat.length === 1 || stats === undefined) {
+    return fileStat.length === 1 && stats === undefined;
+  }
+
+  const [, size, mtimeMs, ctimeMs] = fileStat;
+
+  // ctime too: it changes on every write, even one that keeps the size and the mtime.
+  return (
+    stats.size === size &&
+    stats.mtimeMs === mtimeMs &&
+    stats.ctimeMs === ctimeMs
+  );
+}
+
+async function areUnchanged(
+  reads: readonly FileStat[],
+  root: string
+): Promise<boolean> {
+  const stats = await Promise.all(
+    reads.map(async ([file]) => await statIfPresent(path.resolve(root, file)))
+  );
+
+  return reads.every((read, index) => isUnchanged(read, stats[index]));
+}
+
+function isMissing(cause: unknown): boolean {
+  return cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+}
+
+/** `readFile` for one transform: records each file's stats in `recorded` once, and its absolute path in `reads`. */
+function fileReader(
+  root: string,
+  recorded: Map<string, FileStat>,
+  reads: Set<string>
+): TransformContext["readFile"] {
+  function record(relative: string, stats: Stats | undefined) {
+    if (!recorded.has(relative)) {
+      recorded.set(relative, fileStatOf(relative, stats));
+    }
+  }
+
+  function readFile(file: string): Promise<Uint8Array>;
+  function readFile(file: string, encoding: "utf-8"): Promise<string>;
+  async function readFile(
+    file: string,
+    encoding?: "utf-8"
+  ): Promise<Uint8Array | string> {
+    const absolute = path.resolve(root, file);
+    const relative = path.relative(root, absolute);
+    reads.add(absolute);
+
+    let handle: FileHandle;
+
+    try {
+      handle = await open(absolute);
+    } catch (error) {
+      record(relative, await statIfPresent(absolute));
+
+      throw isMissing(error) ? new MissingFileError(file, error) : error;
+    }
+
+    try {
+      // Before reading, so the stats never describe newer bytes than were read.
+      record(relative, await handle.stat());
+
+      return encoding === undefined
+        ? await handle.readFile()
+        : await handle.readFile(encoding);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  return readFile;
+}
+
 function isLoadResult(value: unknown): value is LoadResult {
   return (
     isPlainObject(value) && "entries" in value && Array.isArray(value.entries)
@@ -188,6 +304,7 @@ function duplicateSlug(
 interface Transformed {
   module: string | undefined;
   output: ContentValue | Skipped;
+  reads: FileStat[];
   serialized: Serialized;
 }
 
@@ -196,21 +313,43 @@ async function transformSource(
   name: string,
   collection: CollectionConfig,
   source: Source<object>,
-  { dev, profile, root }: { dev: boolean; profile?: Profile; root: string }
+  {
+    dev,
+    profile,
+    reads,
+    root,
+  }: {
+    dev: boolean;
+    profile?: Profile;
+    /** Receives each read file's absolute path as the transform reads it. */
+    reads: Set<string>;
+    root: string;
+  }
 ): Promise<Transformed> {
   profile?.run("transform");
+  const recorded = new Map<string, FileStat>();
 
   // Awaited apart from the call, so a profile times only the transform's synchronous part, not other entries' work.
   const pending = timed(profile, "transform", () =>
     collection.transform
-      ? collection.transform(source, { collection: name, dev, skip })
+      ? collection.transform(source, {
+          collection: name,
+          dev,
+          readFile: fileReader(root, recorded, reads),
+          skip,
+        })
       : {}
   );
 
   const result: unknown = await pending;
 
   if (result instanceof Skipped) {
-    return { module: undefined, output: result, serialized: { source: "" } };
+    return {
+      module: undefined,
+      output: result,
+      reads: [...recorded.values()],
+      serialized: { source: "" },
+    };
   }
 
   const { document, module } = timed(profile, "serialize", () => {
@@ -225,10 +364,24 @@ async function transformSource(
 
   const serialized = timed(profile, "serialize", () => serialize(document));
 
-  return { module, output: document, serialized };
+  return {
+    module,
+    output: document,
+    reads: [...recorded.values()],
+    serialized,
+  };
 }
 
-async function loadEntry(
+function failure(subject: ContentSubject, cause: unknown): EntryResult {
+  return {
+    errors: [
+      new ContentError(subject, { message: messageOf(cause) }, { cause }),
+    ],
+  };
+}
+
+/** Validates and transforms an entry no cached result covers, and caches its document under `entryHash`. */
+async function buildEntry(
   name: string,
   collection: CollectionConfig,
   entry: Entry,
@@ -236,80 +389,26 @@ async function loadEntry(
     broken,
     cache,
     dev,
+    entryHash,
+    locate,
+    metadata,
     profile,
+    reads,
     root,
-    stable,
+    subject,
   }: {
     broken: boolean;
-    cache?: EntryCache;
+    cache: EntryCache | undefined;
     dev: boolean;
-    profile?: Profile;
+    entryHash: string | undefined;
+    locate: Locate | undefined;
+    metadata: ContentValue;
+    profile: Profile | undefined;
+    reads: Set<string>;
     root: string;
-    stable: boolean;
+    subject: ContentSubject;
   }
 ): Promise<EntryResult> {
-  const file = entry.file?.path;
-  const subject = { collection: name, file, slug: entry.slug };
-
-  function failure(cause: unknown): EntryResult {
-    return {
-      errors: [
-        new ContentError(subject, { message: messageOf(cause) }, { cause }),
-      ],
-    };
-  }
-
-  if (!isSlug(entry.slug)) {
-    return {
-      errors: [
-        new ContentError(
-          { collection: name, file },
-          {
-            message: `slug must be a non-empty string, got ${JSON.stringify(entry.slug)}`,
-          }
-        ),
-      ],
-    };
-  }
-
-  const locate = isLocated(entry) ? entry[LOCATE] : undefined;
-  const cached = broken ? undefined : cache?.get(entry.slug);
-
-  // With the current `locate`, not the cached one: the same data can sit on a different line after an edit.
-  function reuse(document: BuiltDocument): EntryResult {
-    profile?.reuse("transform");
-
-    return { document: { ...document, locate } };
-  }
-
-  if (
-    stable &&
-    cached !== undefined &&
-    stableEntryHashes.get(entry) === cached.hash
-  ) {
-    return reuse(cached.document);
-  }
-
-  let metadata: ContentValue;
-
-  try {
-    metadata = timed(profile, "serialize", () => metadataOf(entry));
-  } catch (error) {
-    return failure(error);
-  }
-
-  // Only worth computing when a later build can reuse the result.
-  const entryHash =
-    cache === undefined
-      ? undefined
-      : timed(profile, "hash", () =>
-          remembered(entry, entryHashOf(entry, metadata), stable)
-        );
-
-  if (cached !== undefined && cached.hash === entryHash) {
-    return reuse(cached.document);
-  }
-
   // Awaited apart from the call, like `transform`.
   const validating = timed(
     profile,
@@ -337,15 +436,16 @@ async function loadEntry(
     transformed = await transformSource(name, collection, source, {
       dev,
       profile,
+      reads,
       root,
     });
   } catch (error) {
-    return failure(error);
+    return failure(subject, error);
   }
 
   const document = {
     ...transformed,
-    file,
+    file: subject.file,
     locate,
     setsSlug: isPlainObject(metadata) && "slug" in metadata,
     slug: source.slug,
@@ -358,6 +458,113 @@ async function loadEntry(
   return { document };
 }
 
+async function loadEntry(
+  name: string,
+  collection: CollectionConfig,
+  entry: Entry,
+  {
+    broken,
+    cache,
+    dev,
+    profile,
+    reads,
+    root,
+    stable,
+  }: {
+    broken: boolean;
+    cache?: EntryCache;
+    dev: boolean;
+    profile?: Profile;
+    reads: Set<string>;
+    root: string;
+    stable: boolean;
+  }
+): Promise<EntryResult> {
+  const file = entry.file?.path;
+  const subject = { collection: name, file, slug: entry.slug };
+
+  if (!isSlug(entry.slug)) {
+    return {
+      errors: [
+        new ContentError(
+          { collection: name, file },
+          {
+            message: `slug must be a non-empty string, got ${JSON.stringify(entry.slug)}`,
+          }
+        ),
+      ],
+    };
+  }
+
+  const locate = isLocated(entry) ? entry[LOCATE] : undefined;
+  let cached = broken ? undefined : cache?.get(entry.slug);
+
+  // With the current `locate`, not the cached one: the same data can sit on a different line after an edit.
+  function reuse(document: BuiltDocument): EntryResult {
+    profile?.reuse("transform");
+
+    for (const [read] of document.reads) {
+      reads.add(path.resolve(root, read));
+    }
+
+    return { document: { ...document, locate } };
+  }
+
+  if (
+    stable &&
+    cached !== undefined &&
+    stableEntryHashes.get(entry) === cached.hash
+  ) {
+    // Checked inline, so an entry whose transform read nothing reuses without an await.
+    if (
+      cached.document.reads.length === 0 ||
+      (await areUnchanged(cached.document.reads, root))
+    ) {
+      return reuse(cached.document);
+    }
+
+    cached = undefined;
+  }
+
+  let metadata: ContentValue;
+
+  try {
+    metadata = timed(profile, "serialize", () => metadataOf(entry));
+  } catch (error) {
+    return failure(subject, error);
+  }
+
+  // Only worth computing when a later build can reuse the result.
+  const entryHash =
+    cache === undefined
+      ? undefined
+      : timed(profile, "hash", () =>
+          remembered(entry, entryHashOf(entry, metadata), stable)
+        );
+
+  if (
+    cached !== undefined &&
+    cached.hash === entryHash &&
+    (cached.document.reads.length === 0 ||
+      (await areUnchanged(cached.document.reads, root)))
+  ) {
+    return reuse(cached.document);
+  }
+
+  return await buildEntry(name, collection, entry, {
+    broken,
+    cache,
+    dev,
+    entryHash,
+    locate,
+    metadata,
+    profile,
+    reads,
+    root,
+    subject,
+  });
+}
+
 async function loadCollection(
   name: string,
   collection: CollectionConfig,
@@ -366,11 +573,14 @@ async function loadCollection(
     cache,
     dev = false,
     profile,
+    reads = new Set(),
     watched = [],
   }: {
     cache?: EntryCache;
     dev?: boolean;
     profile?: Profile;
+    /** Receives each file a transform reads, as an absolute path, as it happens, like `watched`. */
+    reads?: Set<string>;
     /** Receives each `watch` call as it happens, so a caller can match changes while `load` runs. */
     watched?: WatchGroup[];
   } = {}
@@ -412,6 +622,7 @@ async function loadCollection(
         ),
       ],
       failed: true,
+      reads,
       skipped: new Map(),
       warnings: [],
       watched,
@@ -433,6 +644,7 @@ async function loadCollection(
         ),
       ],
       failed: true,
+      reads,
       skipped: new Map(),
       warnings: [],
       watched,
@@ -466,6 +678,7 @@ async function loadCollection(
         cache,
         dev,
         profile,
+        reads,
         root,
         stable,
       });
@@ -516,6 +729,7 @@ async function loadCollection(
     documents,
     errors,
     failed: false,
+    reads,
     skipped,
     warnings: [...(loaded.warnings ?? [])],
     watched,
@@ -526,7 +740,11 @@ export {
   type BuiltDocument,
   type CollectionResult,
   type EntryCache,
+  type FileStat,
+  fileStatOf,
   isFile,
+  isFileStat,
+  isUnchanged,
   loadCollection,
   type WatchGroup,
 };

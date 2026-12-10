@@ -50,6 +50,26 @@ export default defineConfig({
 });
 `;
 
+// Makes the body of every post the text of `snippets/hello.ts`.
+const reading = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ title: z.string() }),
+      transform: async (_source, { readFile }) => ({
+        body: await readFile("snippets/hello.ts", "utf-8"),
+      }),
+    },
+  },
+});
+`;
+
 declare global {
   var tomekitImports: number | undefined;
   var tomekitLoads: number | undefined;
@@ -153,6 +173,21 @@ describe("the snapshot in .tomekit", () => {
 
     expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"Later!"');
+  });
+
+  it("rebuilds after editing a file a transform read", async () => {
+    const { root, write } = await createSnapshotProject({
+      "snippets/hello.ts": "one",
+      "tomekit.config.ts": reading,
+    });
+
+    await record(root);
+
+    await write({ "snippets/hello.ts": "two!" });
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBe(true);
+    expect(rebuilt.code).toContain('"two!"');
   });
 
   it("never replays a build with a symlinked content folder", async () => {

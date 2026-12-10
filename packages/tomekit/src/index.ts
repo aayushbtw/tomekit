@@ -219,6 +219,22 @@ interface TransformContext<TName extends string = string> {
    */
   dev: boolean;
   /**
+   * Reads a file, relative to the project root, and reruns the transform when it changes.
+   *
+   * @example
+   * ```ts
+   * import path from "node:path";
+   *
+   * transform: async ({ file }, { readFile }) => ({
+   *   metadata: { snippet: await readFile(path.join(path.dirname(file.path), "snippet.ts"), "utf-8") },
+   * })
+   * ```
+   */
+  readFile: {
+    (path: string): Promise<Uint8Array>;
+    (path: string, encoding: "utf-8"): Promise<string>;
+  };
+  /**
    * Leaves this entry out of the collection. Return its result.
    *
    * @example
@@ -653,6 +669,7 @@ export {
   InvalidConfigError,
   MisplacedModuleError,
   MissingDefaultExportError,
+  MissingFileError,
   MissingModuleError,
   MissingPluginError,
   PluginError,
