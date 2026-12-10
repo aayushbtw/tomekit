@@ -47,8 +47,6 @@ An empty value counts as unset. In a monorepo, run a script from the repo root a
 TOMEKIT_ROOT=apps/web node --import tomekit/register scripts/search-index.ts
 ```
 
-> > > > > > > 98563c0 (feat(register): read TOMEKIT_ROOT and TOMEKIT_CONFIG)
-
 ## vite.config.ts
 
 Vite imports its config before any plugin runs, so the plugin can't provide `tomekit/content` there. Run Vite with `tomekit/register` instead, eg to list the pages to prerender:
