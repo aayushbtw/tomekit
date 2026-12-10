@@ -8,20 +8,30 @@ import type { WatchTarget } from "./builder";
 import { foldersUp, LOCKFILES } from "./cache";
 import { fileStatOf, isFileStat, isUnchanged } from "./collection";
 import type { FileStat } from "./collection";
-import { isNumber, isString } from "./kind";
+import { isBoolean, isNumber, isString } from "./kind";
 import { isPlainObject } from "./value";
 
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
-const FORMAT = "6";
+const FORMAT = "7";
 
 /** A path the build read, relative to the root: only the path when it was missing; a folder's `entries` are everything under it, relative to it. */
 type Input =
   | readonly [file: string]
   | readonly [file: string, entries: readonly string[]];
 
+/** The environment variables a build depends on, with their values hashed so no secret lands on disk. */
+interface SnapshotEnv {
+  hash: string;
+  /** Whether the build listed every name, eg with `Object.keys(process.env)`, so adding or removing any variable counts. */
+  listed: boolean;
+  /** Sorted. */
+  names: string[];
+}
+
 /** What a build replays when none of its inputs changed. */
 interface Snapshot {
   documents: number;
+  env: SnapshotEnv;
   images: string[];
   inputs: Input[];
   key: string;
@@ -29,6 +39,167 @@ interface Snapshot {
   /** When the build started, by the file system's clock. */
   started: number;
   warnings: string[];
+}
+
+/** `names` plus `NODE_ENV` and every `VITE_` variable in `env`, which Vite reads before recording starts. */
+function countedNames(
+  names: Iterable<string>,
+  env: NodeJS.ProcessEnv
+): string[] {
+  const counted = new Set(names).add("NODE_ENV");
+
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("VITE_")) {
+      counted.add(name);
+    }
+  }
+
+  return [...counted].toSorted();
+}
+
+function envHash(
+  names: readonly string[],
+  listed: boolean,
+  env: NodeJS.ProcessEnv
+): string {
+  return hash(
+    "sha1",
+    JSON.stringify([
+      names.map((name) => [name, env[name] ?? null]),
+      listed ? Object.keys(env).toSorted() : null,
+    ]),
+    "base64"
+  );
+}
+
+/** Records the names of the environment variables read while it records, by putting a proxy in place of `process.env`. */
+class EnvReads {
+  /** One proxy for every recorder, so builds that overlap never put back each other's. */
+  static readonly #recording = new Set<EnvReads>();
+  static #installed:
+    | { original: NodeJS.ProcessEnv; proxy: NodeJS.ProcessEnv }
+    | undefined;
+
+  readonly #names = new Set<string>();
+  #listed = false;
+  /** Set when `process.env` can't be replaced, so every variable counts. */
+  #unrecorded = false;
+
+  static #install(): void {
+    const original = process.env;
+
+    const read = (name: string | symbol) => {
+      if (isString(name)) {
+        for (const recorder of EnvReads.#recording) {
+          recorder.#names.add(name);
+        }
+      }
+    };
+
+    const list = () => {
+      for (const recorder of EnvReads.#recording) {
+        recorder.#listed = true;
+      }
+    };
+
+    const proxy = new Proxy(original, {
+      get(target, name) {
+        read(name);
+
+        // `process.env` can't hold a symbol, and `Object.prototype` has none.
+        return isString(name) ? target[name] : undefined;
+      },
+      // `Object.keys` and `for…in` call it for every name, without reading a value.
+      getOwnPropertyDescriptor(target, name) {
+        list();
+
+        return Reflect.getOwnPropertyDescriptor(target, name);
+      },
+      has(target, name) {
+        read(name);
+
+        return Reflect.has(target, name);
+      },
+      ownKeys(target) {
+        list();
+
+        return Reflect.ownKeys(target);
+      },
+      // Without a receiver: through the proxy, `process.env` rejects the descriptor an assignment defines.
+      set(target, name, value) {
+        return Reflect.set(target, name, value);
+      },
+    });
+
+    try {
+      process.env = proxy;
+    } catch {
+      // Checked below.
+    }
+
+    if (process.env === proxy) {
+      EnvReads.#installed = { original, proxy };
+    }
+  }
+
+  start(): void {
+    const recording = EnvReads.#recording;
+
+    if (recording.has(this)) {
+      return;
+    }
+
+    if (recording.size === 0) {
+      EnvReads.#install();
+    }
+
+    recording.add(this);
+
+    if (EnvReads.#installed === undefined) {
+      this.#unrecorded = true;
+    }
+  }
+
+  stop(): void {
+    const recording = EnvReads.#recording;
+
+    if (!recording.delete(this) || recording.size > 0) {
+      return;
+    }
+
+    const installed = EnvReads.#installed;
+    EnvReads.#installed = undefined;
+
+    // Replaced since by someone else, who then owns putting it back.
+    if (installed !== undefined && process.env === installed.proxy) {
+      process.env = installed.original;
+    }
+  }
+
+  /** What `writeSnapshot` stores, with the values in `env`, the environment as the build started. */
+  snapshotEnv(env: NodeJS.ProcessEnv): SnapshotEnv {
+    const listed = this.#listed || this.#unrecorded;
+
+    const names = countedNames(
+      this.#unrecorded ? Object.keys(env) : this.#names,
+      env
+    );
+
+    return { hash: envHash(names, listed, env), listed, names };
+  }
+}
+
+function isSnapshotEnv(value: unknown): value is SnapshotEnv {
+  return (
+    isPlainObject(value) &&
+    "hash" in value &&
+    isString(value.hash) &&
+    "listed" in value &&
+    isBoolean(value.listed) &&
+    "names" in value &&
+    Array.isArray(value.names) &&
+    value.names.every(isString)
+  );
 }
 
 function isInput(value: unknown): value is Input {
@@ -47,6 +218,8 @@ function isSnapshot(value: unknown): value is Snapshot {
     isPlainObject(value) &&
     "key" in value &&
     isString(value.key) &&
+    "env" in value &&
+    isSnapshotEnv(value.env) &&
     "documents" in value &&
     isNumber(value.documents) &&
     "images" in value &&
@@ -103,21 +276,11 @@ function located(prefix: string, file: string): string {
   return path.isAbsolute(file) ? file : `${prefix}${file}`;
 }
 
-/** Every environment variable counts, since Vite reads them all while it imports the config; hashed so no secret lands on disk. */
 function snapshotKey(root: string, configPath: string): string {
-  const env = Object.keys(process.env)
-    .toSorted()
-    .map((name) => [name, process.env[name]]);
-
   // One string through one-shot `hash`: a third of the time of `hashOf`'s update per part.
   return hash(
     "sha1",
-    JSON.stringify([
-      FORMAT,
-      path.relative(root, configPath),
-      process.versions,
-      env,
-    ]),
+    JSON.stringify([FORMAT, path.relative(root, configPath), process.versions]),
     "base64"
   );
 }
@@ -178,6 +341,15 @@ function readSnapshot(
   }
 
   if (!isSnapshot(parsed) || parsed.key !== key) {
+    return undefined;
+  }
+
+  const { env } = parsed;
+
+  if (
+    envHash(countedNames(env.names, process.env), env.listed, process.env) !==
+    env.hash
+  ) {
     return undefined;
   }
 
@@ -403,6 +575,7 @@ function writeSnapshot(
   file: string,
   {
     documents,
+    env,
     images,
     inputs,
     key,
@@ -412,6 +585,7 @@ function writeSnapshot(
     warnings,
   }: {
     documents: number;
+    env: SnapshotEnv;
     images: readonly string[];
     inputs: Input[];
     key: string;
@@ -429,6 +603,7 @@ function writeSnapshot(
 
   const snapshot: Snapshot = {
     documents,
+    env,
     images: [...images],
     inputs,
     key,
@@ -445,6 +620,7 @@ function writeSnapshot(
 
 export {
   clearSnapshot,
+  EnvReads,
   type Input,
   readSnapshot,
   type Snapshot,

@@ -37,6 +37,7 @@ import { isProfiling, Profile } from "./profile";
 import { checkReferences } from "./reference";
 import {
   clearSnapshot,
+  EnvReads,
   readSnapshot,
   snapshotInputs,
   snapshotKey,
@@ -75,6 +76,8 @@ interface Build {
 /** The snapshot a build records once it's done, when its builder doesn't rebuild. */
 interface SnapshotStart {
   cleared: Promise<boolean>;
+  /** A copy of `process.env` as the build started, before Vite sets `NODE_ENV`. */
+  env: NodeJS.ProcessEnv;
   key: string;
   marker: string;
 }
@@ -204,6 +207,8 @@ class ContentBuilder {
   #checkedTsconfig = false;
   // Read once, so every adapter gets the same answer from the same variable.
   readonly #profiling = isProfiling();
+  // One for the builder's life, so a retried build still counts what the config import read.
+  readonly #envReads = new EnvReads();
 
   constructor(options: BuilderOptions) {
     this.#options = options;
@@ -326,16 +331,28 @@ class ContentBuilder {
   }
 
   async #importConfig(): Promise<Config> {
-    const { configPath, root } = this.#options;
+    const { configPath, rebuilds, root } = this.#options;
     // Needs no config, so it runs while the config imports.
     this.#codeKey ??= codeKey(root);
     const name = path.relative(root, configPath);
+    const envReads = this.#envReads;
     let result: Awaited<ReturnType<typeof runnerImport<{ default?: unknown }>>>;
 
     try {
       result = await runnerImport<{ default?: unknown }>(configPath, {
         configFile: false,
         logLevel: "error",
+        // After Vite's `loadEnv`, which reads every variable.
+        plugins: rebuilds
+          ? []
+          : [
+              {
+                configResolved() {
+                  envReads.start();
+                },
+                name: "tomekit:env-reads",
+              },
+            ],
         root,
       });
     } catch (error) {
@@ -367,6 +384,7 @@ class ContentBuilder {
 
       snapshot = {
         cleared: clearSnapshot(this.#snapshotFile(), marker),
+        env: { ...process.env },
         key,
         marker,
       };
@@ -380,7 +398,16 @@ class ContentBuilder {
       return { ...replayed.build, profile };
     }
 
-    return await this.#run(profile, snapshot);
+    // Already imported, eg on a retried build, so no `configResolved` starts it.
+    if (snapshot !== undefined && this.#config !== undefined) {
+      this.#envReads.start();
+    }
+
+    try {
+      return await this.#run(profile, snapshot);
+    } finally {
+      this.#envReads.stop();
+    }
   }
 
   async #run(
@@ -711,6 +738,7 @@ class ContentBuilder {
     try {
       writeSnapshot(this.#snapshotFile(), {
         documents,
+        env: this.#envReads.snapshotEnv(snapshot.env),
         images,
         inputs: listed,
         key: snapshot.key,

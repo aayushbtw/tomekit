@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ContentBuilder } from "../src/builder";
+import { EnvReads } from "../src/snapshot";
 import { createProject, png, SOURCE } from "./project";
 
 const config = `
@@ -496,14 +497,112 @@ describe("the snapshot in .tomekit", () => {
     }
   );
 
-  it("rebuilds after an environment variable changes", async () => {
-    vi.stubEnv("TOMEKIT_SNAPSHOT_TEST", "one");
+  it("replays after a variable nothing reads changes", async () => {
+    vi.stubEnv("TERM_SESSION_ID", "one");
     const { root } = await createSnapshotProject();
     await record(root);
 
-    vi.stubEnv("TOMEKIT_SNAPSHOT_TEST", "two");
+    vi.stubEnv("TERM_SESSION_ID", "two");
+
+    await expect(build(root)).resolves.toMatchObject({ imported: false });
+  });
+
+  it("replays after a variable nothing reads is added", async () => {
+    const { root } = await createSnapshotProject();
+    await record(root);
+
+    vi.stubEnv("TOMEKIT_UNREAD", "one");
+
+    await expect(build(root)).resolves.toMatchObject({ imported: false });
+  });
+
+  it.each([
+    [
+      "the config reads at its top level",
+      config
+        .replace(
+          "export default",
+          'const suffix = process.env.TOMEKIT_SUFFIX ?? "!";\n\nexport default'
+        )
+        .replace('metadata.title + "!"', "metadata.title + suffix"),
+    ],
+    [
+      "a transform reads",
+      config.replace(
+        'metadata.title + "!"',
+        'metadata.title + (process.env.TOMEKIT_SUFFIX ?? "!")'
+      ),
+    ],
+  ])("rebuilds after a variable %s changes", async (_, source) => {
+    vi.stubEnv("TOMEKIT_SUFFIX", "?");
+    const { root } = await createSnapshotProject({
+      "tomekit.config.ts": source,
+    });
+    await record(root);
+
+    vi.stubEnv("TOMEKIT_SUFFIX", "?!");
 
     await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it.each([
+    ["changes", "one"],
+    ["is added", undefined],
+  ])("rebuilds after a VITE_ variable %s", async (_, before) => {
+    vi.stubEnv("VITE_TOMEKIT", before);
+    const { root } = await createSnapshotProject();
+    await record(root);
+
+    vi.stubEnv("VITE_TOMEKIT", "two");
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it("rebuilds after NODE_ENV changes", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { root } = await createSnapshotProject();
+    await record(root);
+
+    vi.stubEnv("NODE_ENV", "development");
+
+    await expect(build(root)).resolves.toMatchObject({ imported: true });
+  });
+
+  it("leaves process.env as it found it", async () => {
+    const { root } = await createSnapshotProject();
+    const { env } = process;
+
+    await build(root);
+
+    expect(process.env).toBe(env);
+  });
+
+  it("puts process.env back after two builds record at once", () => {
+    const { env } = process;
+    const first = new EnvReads();
+    const second = new EnvReads();
+
+    first.start();
+    second.start();
+    first.stop();
+    second.stop();
+
+    expect(process.env).toBe(env);
+  });
+
+  it("keeps the variables the config sets, and replays after", async () => {
+    vi.stubEnv("TOMEKIT_SET", "before");
+    vi.stubEnv("TOMEKIT_ADDED", undefined);
+    const { root } = await createSnapshotProject({
+      "tomekit.config.ts": config.replace(
+        "export default",
+        'process.env.TOMEKIT_SET = "after";\nprocess.env.TOMEKIT_ADDED = "added";\n\nexport default'
+      ),
+    });
+
+    await expect(record(root)).resolves.toMatchObject({ errors: [] });
+    expect(process.env.TOMEKIT_SET).toBe("after");
+    expect(process.env.TOMEKIT_ADDED).toBe("added");
   });
 
   it("rebuilds after a generated file changes", async () => {
