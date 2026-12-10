@@ -1,3 +1,6 @@
+import { hash } from "node:crypto";
+
+import { imagePathOf, isImage } from "./image";
 import { isNumber } from "./kind";
 import { isFields, isList, isMap, isSet } from "./value";
 import type { ContentValue } from "./value";
@@ -8,13 +11,21 @@ const PURE = "/*#__PURE__*/";
 /**
  * A value as JSON text, when `JSON.parse` rebuilds it exactly, or else as
  * JavaScript source, so values JSON would drop or change (Dates, Maps, NaN,
- * `undefined`) come back as they went in.
+ * `undefined`) come back as they went in. `images` are the files the source
+ * imports, relative to the root, in the order it first names them.
  */
-type Serialized = { json: string } | { source: string };
+type Serialized =
+  | { json: string }
+  | { images: readonly string[]; source: string };
+
+/** The name an image's import is bound to. From its path alone, so cached source stays valid; `_` is kept for generated names. */
+function importNameOf(image: string): string {
+  return `_image_${hash("sha1", image, "hex").slice(0, 16)}`;
+}
 
 /** Whether `JSON.parse(JSON.stringify(value))` gives the same value back. Checks without building any text. */
 function isJson(value: ContentValue): boolean {
-  if (value === undefined) {
+  if (value === undefined || isImage(value)) {
     return false;
   }
 
@@ -75,7 +86,7 @@ function number(value: number): string {
   return Object.is(value, -0) ? "-0" : String(value);
 }
 
-function write(value: ContentValue): string {
+function write(value: ContentValue, images: Set<string>): string {
   if (value === undefined) {
     return "undefined";
   }
@@ -86,7 +97,7 @@ function write(value: ContentValue): string {
 
   if (isList(value)) {
     const items = Array.from({ length: value.length }, (_, index) =>
-      index in value ? write(value[index]) : ""
+      index in value ? write(value[index], images) : ""
     );
 
     // A trailing hole needs its own comma: `[1,,]` has two items, `[1,]` one.
@@ -97,9 +108,17 @@ function write(value: ContentValue): string {
   }
 
   if (isFields(value)) {
-    const entries = Object.entries(value).map(
-      // Computed, so a `__proto__` key stays a key instead of setting the prototype.
-      ([key, entry]) => `[${JSON.stringify(key)}]:${write(entry)}`
+    const image = isImage(value) ? imagePathOf(value) : undefined;
+
+    if (image !== undefined) {
+      images.add(image);
+    }
+
+    // Computed keys, so a `__proto__` key stays a key instead of setting the prototype.
+    const entries = Object.entries(value).map(([key, entry]) =>
+      key === "src" && image !== undefined
+        ? `["src"]:${importNameOf(image)}`
+        : `[${JSON.stringify(key)}]:${write(entry, images)}`
     );
 
     return `{${entries.join(",")}}`;
@@ -107,14 +126,14 @@ function write(value: ContentValue): string {
 
   if (isMap(value)) {
     const pairs = [...value].map(
-      ([key, entry]) => `[${write(key)},${write(entry)}]`
+      ([key, entry]) => `[${write(key, images)},${write(entry, images)}]`
     );
 
     return `${PURE}new Map([${pairs.join(",")}])`;
   }
 
   if (isSet(value)) {
-    const entries = [...value].map((entry) => write(entry));
+    const entries = [...value].map((entry) => write(entry, images));
 
     return `${PURE}new Set([${entries.join(",")}])`;
   }
@@ -135,9 +154,14 @@ function write(value: ContentValue): string {
 }
 
 function serialize(value: ContentValue): Serialized {
-  return isJson(value)
-    ? { json: JSON.stringify(value) }
-    : { source: write(value) };
+  if (isJson(value)) {
+    return { json: JSON.stringify(value) };
+  }
+
+  const images = new Set<string>();
+  const source = write(value, images);
+
+  return { images: [...images], source };
 }
 
-export { listSource, PURE, serialize, type Serialized, sourceOf };
+export { importNameOf, listSource, PURE, serialize, type Serialized, sourceOf };

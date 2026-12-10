@@ -7,11 +7,19 @@ import path from "node:path";
 import { hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
-import { ContentError, MissingFileError, MissingModuleError } from "./errors";
+import {
+  ContentError,
+  MissingFileError,
+  MissingImageError,
+  MissingModuleError,
+  UnsupportedImageError,
+} from "./errors";
 import type { ContentSubject } from "./errors";
+import { imageOf } from "./image";
 import type {
   CollectionConfig,
   Entry,
+  FileInfo,
   LoadContext,
   LoadResult,
   Source,
@@ -19,14 +27,14 @@ import type {
 } from "./index";
 import { isNumber, isString } from "./kind";
 import { isLocated, LOCATE } from "./parse";
-import type { Locate } from "./parse";
+import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
 import type { Profile } from "./profile";
 import { serialize } from "./serialize";
 import type { Serialized } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
-import { assertContentValue, isPlainObject } from "./value";
+import { assertContentValue, isPlainObject, keysOfString } from "./value";
 import type { ContentValue } from "./value";
 
 type FileStat =
@@ -39,6 +47,8 @@ interface BuiltDocument {
   serialized: Serialized;
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
+  /** The images a generated module imports, relative to the root. */
+  moduleImages: readonly string[];
   moduleText: string | undefined;
   /** Where a metadata key is written, when the loader can tell. */
   locate: Locate | undefined;
@@ -256,6 +266,34 @@ function fileReader(
   return readFile;
 }
 
+/** `image()` for an entry: reads through `readFile`, so the transform reruns when the image changes. */
+function imageReader(
+  readFile: TransformContext["readFile"],
+  root: string,
+  file: FileInfo | undefined
+): TransformContext["image"] {
+  const base =
+    file === undefined ? root : path.resolve(root, path.dirname(file.path));
+
+  async function image(request: string) {
+    const absolute = path.resolve(base, request);
+    const relative = path.relative(root, absolute).split(path.sep).join("/");
+    let bytes: Uint8Array;
+
+    try {
+      bytes = await readFile(absolute);
+    } catch (error) {
+      throw error instanceof MissingFileError
+        ? new MissingImageError(request, relative, error.cause)
+        : error;
+    }
+
+    return imageOf(bytes, request, relative);
+  }
+
+  return image;
+}
+
 function isLoadResult(value: unknown): value is LoadResult {
   return (
     isPlainObject(value) && "entries" in value && Array.isArray(value.entries)
@@ -314,6 +352,7 @@ function duplicateSlug(
 
 /** What `transform` made of a source, ready for the generated module. */
 interface Transformed {
+  moduleImages: readonly string[];
   moduleText: string | undefined;
   module: string | undefined;
   output: ContentValue | Skipped;
@@ -340,6 +379,7 @@ async function transformSource(
 ): Promise<Transformed> {
   profile?.run("transform");
   const recorded = new Map<string, FileStat>();
+  const readFile = fileReader(root, recorded, readFiles);
 
   // Awaited apart from the call, so a profile times only the transform's synchronous part, not other entries' work.
   const pending = timed(profile, "transform", () =>
@@ -347,7 +387,8 @@ async function transformSource(
       ? collection.transform(source, {
           collection: name,
           dev,
-          readFile: fileReader(root, recorded, readFiles),
+          image: imageReader(readFile, root, source.file),
+          readFile,
           skip,
         })
       : {}
@@ -357,19 +398,24 @@ async function transformSource(
 
   if (result instanceof Skipped) {
     return {
+      moduleImages: [],
       moduleText: undefined,
       module: undefined,
       output: result,
       reads: [...recorded.values()],
-      serialized: { source: "" },
+      serialized: { images: [], source: "" },
     };
   }
 
-  const { document, moduleText, module } = timed(profile, "serialize", () => {
-    assertTransformResult(result);
+  const { document, moduleImages, moduleText, module } = timed(
+    profile,
+    "serialize",
+    () => {
+      assertTransformResult(result);
 
-    return buildDocument(source, result, { collection: name, root });
-  });
+      return buildDocument(source, result, { collection: name, root });
+    }
+  );
 
   if (
     module !== undefined &&
@@ -382,6 +428,7 @@ async function transformSource(
   const serialized = timed(profile, "serialize", () => serialize(document));
 
   return {
+    moduleImages,
     moduleText,
     module,
     output: document,
@@ -390,12 +437,37 @@ async function transformSource(
   };
 }
 
-function failure(subject: ContentSubject, cause: unknown): EntryResult {
+function failure(
+  subject: ContentSubject,
+  cause: unknown,
+  position?: Position
+): EntryResult {
   return {
     errors: [
-      new ContentError(subject, { message: messageOf(cause) }, { cause }),
+      new ContentError(
+        subject,
+        { ...position, message: messageOf(cause) },
+        { cause }
+      ),
     ],
   };
+}
+
+/** Where the entry's raw metadata holds the path an `image()` call failed on, eg `cover: ./cover.jpg`. */
+function imagePosition(
+  cause: unknown,
+  metadata: ContentValue,
+  locate: Locate | undefined
+): Position | undefined {
+  if (!(
+    cause instanceof MissingImageError || cause instanceof UnsupportedImageError
+  )) {
+    return undefined;
+  }
+
+  const keys = keysOfString(metadata, cause.path);
+
+  return keys === undefined ? undefined : locate?.(keys);
 }
 
 async function buildEntry(
@@ -457,7 +529,7 @@ async function buildEntry(
       root,
     });
   } catch (error) {
-    return failure(subject, error);
+    return failure(subject, error, imagePosition(error, metadata, locate));
   }
 
   const document = {

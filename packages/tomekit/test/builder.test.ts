@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { ContentBuilder } from "../src/builder";
 import { ConfigLoadError } from "../src/errors";
 import { isFunction, isObject } from "../src/kind";
-import { createProject, SOURCE } from "./project";
+import { createProject, jpeg, png, SOURCE } from "./project";
 
 // Counts `load` runs on `globalThis`, which the config shares with the test
 // even though Vite imports it separately.
@@ -216,6 +216,28 @@ export default defineConfig({
 });
 `;
 
+// Counts transform runs, like \`transforming\`.
+const imaging = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ cover: z.string().optional(), draft: z.boolean().optional(), title: z.string() }),
+      transform: async ({ metadata }, { image, skip }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+
+        if (metadata.draft) return skip("draft");
+
+        return metadata.cover === undefined ? {} : { metadata: { ...metadata, cover: await image(metadata.cover) } };
+      },
+    },
+  },
+});
+`;
+
 declare global {
   var tomekitGate: Promise<void> | undefined;
   var tomekitImports: number | undefined;
@@ -240,7 +262,7 @@ function gate() {
 
 const HELLO = "---\ntitle: Hello\n---\n";
 
-async function createBuilder(files: Record<string, string>) {
+async function createBuilder(files: Record<string, string | Uint8Array>) {
   onTestFinished(() => {
     globalThis.tomekitGate = undefined;
     globalThis.tomekitImports = 0;
@@ -610,6 +632,35 @@ export default defineConfig({
     expect(code.split('import("../content/shared.js")')).toHaveLength(2);
   });
 
+  it("imports each image from the generated module, with src bound to the import", async () => {
+    const { builder } = await createBuilder({
+      "content/posts/a.md": "---\ntitle: A\ncover: ./a.png\n---\n",
+      "content/posts/a.png": png(1200, 630),
+      "content/posts/b.md": "---\ntitle: B\ncover: ../shared.jpg\n---\n",
+      "content/posts/c.md": "---\ntitle: C\ncover: ./a.png\n---\n",
+      "content/shared.jpg": jpeg(800, 600),
+      "tomekit.config.ts": imaging,
+    });
+
+    const { code, images } = await builder.load();
+    const imports = [
+      ...code.matchAll(/^import (?<binding>\w+) from (?<specifier>.+);$/gmu),
+    ].map((match) => match.groups ?? {});
+    const [png1200, jpeg800] = imports.map(({ binding }) => binding);
+
+    expect({
+      images,
+      specifiers: imports.map(({ specifier }) => specifier),
+    }).toStrictEqual({
+      images: ["content/posts/a.png", "content/shared.jpg"],
+      specifiers: ['"../content/posts/a.png"', '"../content/shared.jpg"'],
+    });
+    expect(code.split(`["src"]:${png1200},`)).toHaveLength(3);
+    expect(code).toContain(
+      `["cover"]:{["format"]:"jpg",["height"]:600,["src"]:${jpeg800},["width"]:800}`
+    );
+  });
+
   it("warns about an unmapped tsconfig only on the first build", async () => {
     const { builder, changed } = await createBuilder({
       "content/posts/hello.md": HELLO,
@@ -734,6 +785,54 @@ describe("generated modules", () => {
     ]);
   });
 
+  it("imports the images a value module holds, also when a new process reads it from the cache", async () => {
+    const { root, write } = await createCachedProject({
+      "content/posts/a.png": png(1200, 630),
+      "content/posts/hello.md": "---\ntitle: Hello\ncover: ./a.png\n---\n",
+      "tomekit.config.ts": `
+import { z } from "zod";
+import { defineConfig, directory, valueModule } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ cover: z.string().optional(), draft: z.boolean().optional(), title: z.string() }),
+      transform: async ({ metadata }, { image, skip }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+
+        return metadata.draft ? skip() : { body: valueModule({ cover: await image(metadata.cover) }) };
+      },
+    },
+  },
+});
+`,
+    });
+
+    const cold = await buildInNewProcess(root);
+    await write({
+      "content/posts/draft.md": "---\ntitle: D\ndraft: true\n---\n",
+    });
+    const warm = await buildInNewProcess(root);
+
+    const [module] = await generatedModules(root);
+    const file = path.join(root, ".tomekit", "modules", String(module));
+    const text = await readFile(file, "utf-8");
+    const { binding, specifier } =
+      /^import (?<binding>\w+) from "(?<specifier>.+)";$/mu.exec(text)
+        ?.groups ?? {};
+
+    expect({ cold: cold.images, warm: warm.images }).toStrictEqual({
+      cold: ["content/posts/a.png"],
+      warm: ["content/posts/a.png"],
+    });
+    expect(warm.transforms).toBe(1);
+    expect(path.resolve(path.dirname(file), String(specifier))).toBe(
+      path.join(root, "content/posts/a.png")
+    );
+    expect(text).toContain(`["src"]:${binding}`);
+  });
+
   it("keeps one in later processes after its collection is renamed by case only", async () => {
     const { builder, project } = await createBuilder({
       "content/posts/hello.md": `${HELLO}Hello body\n`,
@@ -811,7 +910,9 @@ describe("generated modules", () => {
   });
 });
 
-async function createCachedProject(files: Record<string, string> = {}) {
+async function createCachedProject(
+  files: Record<string, string | Uint8Array> = {}
+) {
   const project = await createProject({
     "content/posts/draft.md": "---\ntitle: Draft\ndraft: true\n---\n",
     "content/posts/hello.md": HELLO,
@@ -835,9 +936,9 @@ async function buildInNewProcess(root: string, { dev = false } = {}) {
     root,
   });
 
-  const { code, errors } = await builder.load();
+  const { code, errors, images } = await builder.load();
 
-  return { code, errors, transforms: globalThis.tomekitTransforms };
+  return { code, errors, images, transforms: globalThis.tomekitTransforms };
 }
 
 describe("the cache in .tomekit", () => {
@@ -869,6 +970,22 @@ describe("the cache in .tomekit", () => {
 
     expect([cold.transforms, edited.transforms]).toStrictEqual([2, 1]);
     expect(edited.code).toContain('"two!"');
+  });
+
+  it("reruns in a new process only the transform whose image was replaced", async () => {
+    const { root, write } = await createCachedProject({
+      "content/posts/cover.png": png(1200, 630),
+      "content/posts/hello.md": "---\ntitle: Hello\ncover: ./cover.png\n---\n",
+      "tomekit.config.ts": imaging,
+    });
+
+    const cold = await buildInNewProcess(root);
+    await write({ "content/posts/cover.png": png(640, 480) });
+    const replaced = await buildInNewProcess(root);
+
+    expect([cold.transforms, replaced.transforms]).toStrictEqual([2, 1]);
+    expect(replaced.code).toContain('["height"]:480');
+    expect(replaced.code).toContain('["width"]:640');
   });
 
   it.each(["tomekit.config.ts", "suffix.ts", "pnpm-lock.yaml"])(

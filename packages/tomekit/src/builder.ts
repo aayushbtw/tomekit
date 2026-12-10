@@ -25,6 +25,7 @@ import type { ContentError } from "./errors";
 import {
   contentModule,
   GENERATED_MODULES,
+  imagesOf,
   OUTPUT,
   writeChanged,
   writeModule,
@@ -62,6 +63,8 @@ interface Build {
   code: string;
   /** Broken files, left out of `code`. */
   errors: ContentError[];
+  /** Every image `code` imports, relative to the root, sorted. */
+  images: readonly string[];
   /** Where this build's time went, when `TOMEKIT_PROFILE` is set. */
   profile: Profile | undefined;
   /** Relative to the root, when this build rewrote them. */
@@ -522,12 +525,19 @@ class ContentBuilder {
     profile?.lap("references");
     const warnings = loaded.flatMap((collection) => collection.warnings);
 
-    const code = contentModule(
-      collections.map(({ documents, name }) => ({
-        name,
-        serialized: documents.map(({ serialized }) => serialized),
-      }))
-    );
+    const serialized = collections.map(({ documents, name }) => ({
+      name,
+      serialized: documents.map((document) => document.serialized),
+    }));
+
+    const code = contentModule(serialized);
+
+    const images = [
+      ...new Set([
+        ...imagesOf(serialized),
+        ...kept.flatMap((document) => document.moduleImages),
+      ]),
+    ].toSorted();
 
     profile?.lap("generate");
     let typesWritten: string | undefined;
@@ -578,6 +588,7 @@ class ContentBuilder {
       await this.#saveSnapshot(snapshot, {
         documents,
         generatedModules,
+        images,
         inputs,
         warnings,
       });
@@ -586,7 +597,7 @@ class ContentBuilder {
     profile?.lap("write");
     profile?.end(documents);
 
-    return { code, errors, profile, typesWritten, warnings };
+    return { code, errors, images, profile, typesWritten, warnings };
   }
 
   #replay(key: string): { build: Build; documents: number } | undefined {
@@ -610,6 +621,7 @@ class ContentBuilder {
       build: {
         code,
         errors: [],
+        images: snapshot.images,
         profile: undefined,
         typesWritten: undefined,
         warnings: snapshot.warnings,
@@ -678,11 +690,13 @@ class ContentBuilder {
     {
       documents,
       generatedModules,
+      images,
       inputs,
       warnings,
     }: {
       documents: number;
       generatedModules: readonly string[];
+      images: readonly string[];
       inputs: Promise<Input[] | undefined>;
       warnings: readonly string[];
     }
@@ -697,6 +711,7 @@ class ContentBuilder {
     try {
       writeSnapshot(this.#snapshotFile(), {
         documents,
+        images,
         inputs: listed,
         key: snapshot.key,
         marker: snapshot.marker,

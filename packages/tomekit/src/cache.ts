@@ -5,6 +5,7 @@ import path from "node:path";
 import { isFile, isFileStat } from "./collection";
 import type { BuiltDocument, EntryCache, FileStat } from "./collection";
 import { replaceFile } from "./generate";
+import { imagePathOf, isImage, withImagePath } from "./image";
 import { isBoolean, isNumber, isPrimitive, isString } from "./kind";
 import { serialize } from "./serialize";
 import { REASON, Skipped } from "./skipped";
@@ -16,10 +17,10 @@ import {
   isPlainObject,
   isSet,
 } from "./value";
-import type { ContentValue } from "./value";
+import type { ContentFields, ContentValue } from "./value";
 
 /** Changed whenever a cache file's shape or meaning changes, so older files are dropped. */
-const FORMAT = "1";
+const FORMAT = "2";
 
 /** Checked from the root up. `runnerImport` lists no file under `node_modules`, so a package upgrade shows only here. */
 const LOCKFILES = [
@@ -47,6 +48,7 @@ type EncodedList = readonly Encoded[];
 /** One document in a cache file. */
 interface CacheRecord {
   file?: string;
+  moduleImages?: string[];
   moduleText?: string;
   hash: string;
   /** The output as `serialize` wrote it, when it is JSON. */
@@ -75,6 +77,20 @@ function isEncodedList(value: Encoded): value is EncodedList {
   return Array.isArray(value);
 }
 
+function isEncodedFields(value: Encoded): value is EncodedFields {
+  return isPlainObject(value);
+}
+
+/** Whether an `i` tag's items are an image's path and its fields. */
+function isImageItems([file, fields, ...rest]: EncodedList): boolean {
+  return (
+    rest.length === 0 &&
+    isString(file) &&
+    fields !== undefined &&
+    isEncodedFields(fields)
+  );
+}
+
 /** Whether a list of checked items has a known tag and the items that tag needs. */
 function isTagged(list: EncodedList): boolean {
   const [tag, ...items] = list;
@@ -97,6 +113,10 @@ function isTagged(list: EncodedList): boolean {
     case "h":
     case "u": {
       return items.length === 0;
+    }
+
+    case "i": {
+      return isImageItems(items);
     }
 
     case "l": {
@@ -141,12 +161,20 @@ function isEncoded(value: unknown): value is Encoded {
 
 function hasOptionalFields(
   value: unknown
-): value is Pick<CacheRecord, "file" | "module" | "moduleText" | "reads"> {
+): value is Pick<
+  CacheRecord,
+  "file" | "module" | "moduleImages" | "moduleText" | "reads"
+> {
   return (
     isPlainObject(value) &&
     !(
       ("file" in value && !isString(value.file)) ||
       ("module" in value && !isString(value.module)) ||
+      ("moduleImages" in value &&
+        !(
+          Array.isArray(value.moduleImages) &&
+          value.moduleImages.every(isString)
+        )) ||
       ("moduleText" in value &&
         !("module" in value && isString(value.moduleText))) ||
       ("reads" in value &&
@@ -191,8 +219,9 @@ function isCacheFile(value: unknown): value is CacheFile {
 /**
  * A value as JSON, keeping what JSON would drop or change. Arrays and values
  * JSON can't hold become a list that starts with a tag: `a` array (`h` for a
- * hole), `d` Date, `l` URL, `m` Map of `[key, value]` pairs, `n` NaN, ±Infinity
- * or -0, `r` RegExp, `s` Set, `u` undefined.
+ * hole), `d` Date, `i` image from `image()` with its path and fields, `l` URL,
+ * `m` Map of `[key, value]` pairs, `n` NaN, ±Infinity or -0, `r` RegExp, `s`
+ * Set, `u` undefined.
  */
 function encode(value: ContentValue): Encoded {
   if (value === undefined) {
@@ -222,9 +251,11 @@ function encode(value: ContentValue): Encoded {
 
   if (isFields(value)) {
     // `fromEntries` defines each key, so a `__proto__` key stays a key.
-    return Object.fromEntries(
+    const fields = Object.fromEntries(
       Object.entries(value).map(([key, entry]) => [key, encode(entry)])
     );
+
+    return isImage(value) ? ["i", imagePathOf(value), fields] : fields;
   }
 
   if (isMap(value)) {
@@ -264,13 +295,15 @@ function isHole(value: Encoded): boolean {
   return isEncodedList(value) && value[0] === "h";
 }
 
+function decodeFields(fields: EncodedFields): ContentFields {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, entry]) => [key, decode(entry)])
+  );
+}
+
 function decode(value: Encoded): ContentValue {
   if (!isEncodedList(value)) {
-    return isFields(value)
-      ? Object.fromEntries(
-          Object.entries(value).map(([key, entry]) => [key, decode(entry)])
-        )
-      : value;
+    return isFields(value) ? decodeFields(value) : value;
   }
 
   const [head, ...items] = value;
@@ -292,6 +325,13 @@ function decode(value: Encoded): ContentValue {
 
     case "d": {
       return new Date(isTime(first) ? first : Number.NaN);
+    }
+
+    case "i": {
+      return withImagePath(
+        isEncodedFields(second) ? decodeFields(second) : {},
+        textOf(first)
+      );
     }
 
     case "l": {
@@ -329,6 +369,7 @@ function decode(value: Encoded): ContentValue {
 function recordOf(document: BuiltDocument, hash: string): CacheRecord {
   const {
     file,
+    moduleImages,
     moduleText,
     module,
     output,
@@ -340,6 +381,7 @@ function recordOf(document: BuiltDocument, hash: string): CacheRecord {
 
   const record: CacheRecord = {
     file,
+    moduleImages: moduleImages.length === 0 ? undefined : [...moduleImages],
     moduleText,
     hash,
     module,
@@ -360,6 +402,7 @@ function recordOf(document: BuiltDocument, hash: string): CacheRecord {
 function documentOf(record: CacheRecord): BuiltDocument {
   const {
     file,
+    moduleImages = [],
     moduleText,
     json,
     module,
@@ -372,6 +415,7 @@ function documentOf(record: CacheRecord): BuiltDocument {
 
   const shared = {
     file,
+    moduleImages,
     moduleText,
     locate: undefined,
     module,
@@ -396,7 +440,7 @@ function documentOf(record: CacheRecord): BuiltDocument {
   return {
     ...shared,
     output: new Skipped(skip ?? undefined),
-    serialized: { source: "" },
+    serialized: { images: [], source: "" },
   };
 }
 

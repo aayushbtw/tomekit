@@ -1,4 +1,5 @@
 import type { Glob } from "./directory";
+import type { ImageInfo } from "./image";
 import type { FileModule, Module } from "./module";
 import type { Prettify } from "./query";
 import type { Skipped } from "./skipped";
@@ -218,6 +219,22 @@ interface TransformContext<TName extends string = string> {
    * ```
    */
   dev: boolean;
+  /**
+   * Reads an image's size and format, and gives its URL from your bundler.
+   * `path` is relative to the folder of the entry's file, or to the project
+   * root for an entry without one. Fails the entry when the file is missing or
+   * not an AVIF, GIF, JPEG, PNG, SVG or WebP image, and reruns the transform
+   * when it changes.
+   *
+   * @example
+   * ```ts
+   * transform: async ({ metadata }, { image }) => ({
+   *   metadata: { ...metadata, cover: await image(metadata.cover) },
+   * })
+   * // posts.get("hello").metadata.cover // { src: "/assets/cover-3f2a.jpg", width: 1200, height: 630, format: "jpg" }
+   * ```
+   */
+  image: (path: string) => Promise<ImageInfo>;
   /**
    * Reads a file, relative to the project root, and reruns the transform when it changes.
    *
@@ -654,6 +671,8 @@ export { directory, type DirectoryOptions } from "./directory";
 
 export { file, type FileOptions } from "./file";
 
+export type { ImageInfo } from "./image";
+
 export {
   type FileModule,
   fileModule,
@@ -677,6 +696,7 @@ export {
   MisplacedModuleError,
   MissingDefaultExportError,
   MissingFileError,
+  MissingImageError,
   MissingModuleError,
   MissingPluginError,
   PluginError,
@@ -689,6 +709,7 @@ export {
   UnknownTransformFieldError,
   UnserializableInstanceError,
   UnserializableValueError,
+  UnsupportedImageError,
 } from "./errors";
 
 export type { ContentSubject, Issue } from "./errors";

@@ -8,6 +8,7 @@ import {
   DuplicateCachedPluginError,
   InvalidConfigError,
   MissingDefaultExportError,
+  MissingImageError,
   MissingPluginError,
   PluginError,
   PluginNotReadyError,
@@ -18,6 +19,7 @@ import {
   UnknownTransformFieldError,
   UnserializableInstanceError,
   UnserializableValueError,
+  UnsupportedImageError,
 } from "../src/errors";
 
 describe("errors", () => {
@@ -32,6 +34,11 @@ describe("errors", () => {
       [new UnserializableInstanceError("Author", "a"), TransformError],
       [new TransformResultError(), TransformError],
       [new UnknownTransformFieldError("url"), TransformError],
+      [
+        new MissingImageError("./a.png", "a.png", new Error("x")),
+        TransformError,
+      ],
+      [new UnsupportedImageError("./a.tiff", "a.tiff"), TransformError],
       [new MissingPluginError("tomekit/content"), PluginError],
       [new PluginNotReadyError(), PluginError],
       [new UncacheablePluginError("paths"), PluginError],

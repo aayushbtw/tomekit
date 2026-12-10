@@ -211,6 +211,31 @@ function assertValueAt(
   }
 }
 
+/** The keys down to the first string equal to `text`, list indexes as strings, or `undefined` when none is. */
+function keysOfString(value: ContentValue, text: string): string[] | undefined {
+  if (value === text) {
+    return [];
+  }
+
+  let children: [string, ContentValue][] = [];
+
+  if (isList(value)) {
+    children = value.map((item, index) => [String(index), item]);
+  } else if (isFields(value)) {
+    children = Object.entries(value);
+  }
+
+  for (const [key, child] of children) {
+    const keys = keysOfString(child, text);
+
+    if (keys !== undefined) {
+      return [key, ...keys];
+    }
+  }
+
+  return undefined;
+}
+
 export {
   assertContentValue,
   type ContentFields,
@@ -220,4 +245,5 @@ export {
   isMap,
   isPlainObject,
   isSet,
+  keysOfString,
 };

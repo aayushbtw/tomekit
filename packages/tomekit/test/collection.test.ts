@@ -5,19 +5,22 @@ import { z } from "zod";
 
 import { loadCollection } from "../src/collection";
 import type { EntryCache } from "../src/collection";
+import { directory } from "../src/directory";
 import {
   MissingFileError,
+  MissingImageError,
   MissingModuleError,
   TransformResultError,
   UnknownTransformFieldError,
   UnserializableValueError,
+  UnsupportedImageError,
 } from "../src/errors";
 import { defineCollection } from "../src/index";
 import type { CollectionConfig, Entry, Loader, LoadResult } from "../src/index";
 import { fileModule } from "../src/module";
 import { LOCATE } from "../src/parse";
 import type { LocatedEntry } from "../src/parse";
-import { createProject } from "./project";
+import { createProject, jpeg, png } from "./project";
 
 const ROOT = "/project";
 
@@ -579,6 +582,88 @@ describe(loadCollection, () => {
       'content/posts/hello.md: readFile("missing.ts") points at a file that does not exist. Pass a path relative to the project root, eg next to `file.path`.',
     ]);
     expect([...readFiles]).toStrictEqual([path.join(root, "missing.ts")]);
+  });
+
+  it("reads an image next to the entry's file, or from the root for an entry without one", async () => {
+    const { root } = await createProject({
+      "content/posts/cover.png": png(1200, 630),
+      "logo.jpg": jpeg(40, 20),
+    });
+
+    const { documents, readFiles } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: loader([
+          { ...hello, metadata: { cover: "./cover.png", title: "Hello" } },
+          { metadata: { cover: "logo.jpg", title: "Code" }, slug: "code" },
+        ]),
+        schema: z.object({ cover: z.string(), title: z.string() }),
+        transform: async ({ metadata }, { image }) => ({
+          metadata: { cover: await image(metadata.cover) },
+        }),
+      }),
+      root
+    );
+
+    expect(outputs(documents)).toMatchObject([
+      {
+        metadata: {
+          cover: {
+            format: "png",
+            height: 630,
+            src: "content/posts/cover.png",
+            width: 1200,
+          },
+        },
+      },
+      {
+        metadata: {
+          cover: { format: "jpg", height: 20, src: "logo.jpg", width: 40 },
+        },
+      },
+    ]);
+    expect([...readFiles].toSorted()).toStrictEqual([
+      path.join(root, "content/posts/cover.png"),
+      path.join(root, "logo.jpg"),
+    ]);
+  });
+
+  it("points a missing or unreadable image at the frontmatter key that names it", async () => {
+    const { root } = await createProject({
+      "content/posts/broken.md":
+        "---\ntitle: Broken\ngallery:\n  - ./notes.txt\n---\n",
+      "content/posts/hello.md": "---\ntitle: Hello\ncover: ./cover.png\n---\n",
+      "content/posts/notes.txt": "not an image",
+    });
+
+    const { errors } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: directory("content/posts", { files: "*.md" }),
+        schema: z.object({
+          cover: z.string().optional(),
+          gallery: z.array(z.string()).default([]),
+          title: z.string(),
+        }),
+        transform: async ({ metadata }, { image }) => ({
+          metadata: {
+            images: await Promise.all(
+              [metadata.cover ?? [], metadata.gallery].flat().map(image)
+            ),
+          },
+        }),
+      }),
+      root
+    );
+
+    expect(errors.map((error) => error.cause)).toStrictEqual([
+      expect.any(UnsupportedImageError),
+      expect.any(MissingImageError),
+    ]);
+    expect(messages(errors)).toStrictEqual([
+      `content/posts/broken.md:4:5: image("./notes.txt") points at content/posts/notes.txt, whose size can't be read. Use an AVIF, GIF, JPEG, PNG, SVG or WebP file, and give an SVG a viewBox or a width and height.`,
+      `content/posts/hello.md:3:1: image("./cover.png") points at content/posts/cover.png, which does not exist. Pass a path relative to the document's file, eg "./cover.jpg" for an image next to it.`,
+    ]);
   });
 
   it("records the slugs it skipped, with their reasons, and the ones with errors", async () => {

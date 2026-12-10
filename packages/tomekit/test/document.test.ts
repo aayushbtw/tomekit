@@ -61,6 +61,7 @@ describe(buildDocument, () => {
   it("keeps whatever the result leaves out", () => {
     expect(buildDocument(source, {}, at)).toStrictEqual({
       document: source,
+      moduleImages: [],
       moduleText: undefined,
       module: undefined,
     });
@@ -92,6 +93,7 @@ describe(buildDocument, () => {
       buildDocument(source, { body: fileModule("/root/content/./a.mdx") }, at)
     ).toStrictEqual({
       document: { ...source, body: "content/a.mdx" },
+      moduleImages: [],
       moduleText: undefined,
       module: "content/a.mdx",
     });

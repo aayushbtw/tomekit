@@ -5,7 +5,10 @@ import { onTestFinished } from "vite-plus/test";
 
 const TMP = path.join(import.meta.dirname, ".tmp");
 
-async function writeFiles(root: string, files: Record<string, string>) {
+async function writeFiles(
+  root: string,
+  files: Record<string, string | Uint8Array>
+) {
   await Promise.all(
     Object.entries(files).map(async ([file, source]) => {
       const target = path.join(root, file);
@@ -16,7 +19,7 @@ async function writeFiles(root: string, files: Record<string, string>) {
 }
 
 /** A throwaway project inside the repo, so its files resolve this repo's node_modules. */
-async function createProject(files: Record<string, string>) {
+async function createProject(files: Record<string, string | Uint8Array>) {
   await mkdir(TMP, { recursive: true });
   const root = await mkdtemp(path.join(TMP, "project-"));
   await writeFiles(root, files);
@@ -26,7 +29,7 @@ async function createProject(files: Record<string, string>) {
 
   return {
     root,
-    write: async (more: Record<string, string>) => {
+    write: async (more: Record<string, string | Uint8Array>) => {
       await writeFiles(root, more);
     },
   };
@@ -34,4 +37,44 @@ async function createProject(files: Record<string, string>) {
 
 const SOURCE = path.join(import.meta.dirname, "..", "src", "index.ts");
 
-export { createProject, SOURCE };
+function bigEndian(value: number, bytes: number): number[] {
+  return Array.from(
+    { length: bytes },
+    (_, index) => Math.floor(value / 256 ** (bytes - 1 - index)) % 256
+  );
+}
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+// 8-bit RGBA, no compression, filter or interlace options.
+const PNG_FORMAT = [8, 6, 0, 0, 0];
+
+/** The start of a PNG file: enough for its size to be read. */
+function png(width: number, height: number): Uint8Array {
+  return Uint8Array.from([
+    ...PNG_SIGNATURE,
+    ...bigEndian(13, 4),
+    ...new TextEncoder().encode("IHDR"),
+    ...bigEndian(width, 4),
+    ...bigEndian(height, 4),
+    ...PNG_FORMAT,
+    ...bigEndian(0, 4),
+  ]);
+}
+
+// Start of image, then a baseline frame header.
+const JPEG_START = [0xff, 0xd8, 0xff, 0xc0];
+
+/** The start of a JPEG file: a frame header right after the start marker. */
+function jpeg(width: number, height: number): Uint8Array {
+  return Uint8Array.from([
+    ...JPEG_START,
+    ...bigEndian(17, 2),
+    8,
+    ...bigEndian(height, 2),
+    ...bigEndian(width, 2),
+    ...Array.from({ length: 10 }, () => 0),
+  ]);
+}
+
+export { createProject, jpeg, png, SOURCE };

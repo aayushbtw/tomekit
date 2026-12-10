@@ -381,6 +381,9 @@ importers:
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
+      image-size:
+        specifier: ^2.3.0
+        version: 2.3.0
       js-yaml:
         specifier: ^5.4.2
         version: 5.4.2
@@ -3718,6 +3721,11 @@ packages:
   ignore@7.0.12:
     resolution: {integrity: sha512-/8UvqAPU9DGTI9k4mxtf49U37Isfwr8Uts96+SBHIkFxPJnHS0Ew4f00sM4Scd8V8EjM0jUNtVDdv1kPdt35lg==}
     engines: {node: '>= 4'}
+
+  image-size@2.3.0:
+    resolution: {integrity: sha512-OirTT5/ya5cES3zMK1MHMIZMI+ibRSbLLoggn6dKJxdGI257GjXjmTz2+a5DzCSXrItGJuJb9H4pWYVMtUQ5JQ==}
+    engines: {node: '>=22'}
+    hasBin: true
 
   import-meta-resolve@4.2.0:
     resolution: {integrity: sha512-Iqv2fzaTQN28s/FwZAoFq0ZSs/7hMAHJVX+w8PZl3cY19Pxk6jFFalxQoIfW2826i/fDLXv8IiEZRIT0lDuWcg==}
@@ -7770,6 +7778,8 @@ snapshots:
       safer-buffer: 2.1.2
 
   ignore@7.0.12: {}
+
+  image-size@2.3.0: {}
 
   import-meta-resolve@4.2.0: {}
 

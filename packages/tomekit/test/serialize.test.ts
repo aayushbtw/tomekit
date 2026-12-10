@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { listSource, serialize, sourceOf } from "../src/serialize";
+import { imageOf } from "../src/image";
+import {
+  importNameOf,
+  listSource,
+  serialize,
+  sourceOf,
+} from "../src/serialize";
 import { assertContentValue } from "../src/value";
 import type { ContentValue } from "../src/value";
+import { png } from "./project";
 
 async function evaluate(code: string): Promise<ContentValue> {
   const module: unknown = await import(
@@ -122,5 +129,15 @@ describe(serialize, () => {
     expect(plainSource.match(/JSON\.parse/gu)).toHaveLength(1);
     await expect(evaluate(plainSource)).resolves.toStrictEqual(plain);
     await expect(evaluate(mixedSource)).resolves.toStrictEqual(mixed);
+  });
+
+  it("writes an image's src as its import, once per file, and an image whose src a transform replaced as data", () => {
+    const cover = imageOf(png(2, 1), "./cover.png", "content/cover.png");
+    const value = [{ ...cover }, { ...cover }, { ...cover, src: "/cover.png" }];
+
+    expect(serialize(value)).toStrictEqual({
+      images: ["content/cover.png"],
+      source: `[{["format"]:"png",["height"]:1,["src"]:${importNameOf("content/cover.png")},["width"]:2},{["format"]:"png",["height"]:1,["src"]:${importNameOf("content/cover.png")},["width"]:2},{["format"]:"png",["height"]:1,["src"]:"/cover.png",["width"]:2}]`,
+    });
   });
 });

@@ -10,6 +10,7 @@ import {
 import type {
   Collection,
   FileInfo,
+  ImageInfo,
   InferDocument,
   Source,
   TransformContext,
@@ -174,6 +175,31 @@ const [shared] = read(inline.collections.shared).documents();
 export const sharedUrl: string | undefined = shared?.metadata.url;
 
 export const sharedOrder: number | undefined = shared?.metadata.order;
+
+// An image a transform read is typed as what pages receive.
+const illustrated = defineCollection({
+  loader: directory("content/illustrated"),
+  schema: z.object({ cover: z.string() }),
+  transform: async ({ metadata }, { image }) => ({
+    metadata: { ...metadata, cover: await image(metadata.cover) },
+  }),
+});
+
+const [illustration] = read(illustrated).documents();
+
+export const cover: ImageInfo | undefined = illustration?.metadata.cover;
+
+export const coverFormat:
+  | "avif"
+  | "gif"
+  | "jpg"
+  | "png"
+  | "svg"
+  | "webp"
+  | undefined = illustration?.metadata.cover.format;
+
+// @ts-expect-error an image's path is replaced by the image
+export const coverPath: string | undefined = illustration?.metadata.cover;
 
 export const stringMetadata = defineCollection({
   loader: directory("content/extra"),

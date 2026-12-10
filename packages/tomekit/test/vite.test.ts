@@ -6,7 +6,7 @@ import type { HotPayload, ServerOptions, ViteDevServer } from "vite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { tomekit } from "../src/vite";
-import { createProject, SOURCE } from "./project";
+import { createProject, png, SOURCE } from "./project";
 
 // Counts transform runs on `globalThis`, which the config shares with the test
 // even though Vite imports it separately.
@@ -73,6 +73,57 @@ export default defineConfig({
   },
 });
 `;
+
+// Two collections, each with its own image, so a bundle that imports one can drop the other's.
+const imageConfig = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+const collection = (folder) => ({
+  loader: directory(folder, { files: "*.md" }),
+  schema: z.object({ cover: z.string() }),
+  transform: async ({ metadata }, { image }) => ({ metadata: { cover: await image(metadata.cover) } }),
+});
+
+export default defineConfig({
+  collections: { notes: collection("content/notes"), posts: collection("content/posts") },
+});
+`;
+
+const IMAGE_FILES = {
+  "content/notes/a.md": "---\ncover: ./note.png\n---\n",
+  "content/notes/note.png": png(10, 10),
+  "content/posts/hello.md": "---\ncover: ./post.png\n---\n",
+  "content/posts/post.png": png(20, 20),
+  "tomekit.config.ts": imageConfig,
+};
+
+/** A build with assets as files, never inlined, so each image keeps its URL. */
+async function bundleImages(root: string, input: string, ssr: boolean) {
+  const output = await build({
+    build: {
+      assetsInlineLimit: 0,
+      rolldownOptions: { input },
+      ssr,
+      write: false,
+    },
+    configFile: false,
+    logLevel: "silent",
+    plugins: [tomekit()],
+    root,
+  });
+
+  const chunks = [output]
+    .flat()
+    .flatMap((result) => ("output" in result ? result.output : []));
+
+  return {
+    assets: chunks.flatMap((chunk) =>
+      chunk.type === "asset" ? [chunk.fileName] : []
+    ),
+    code: chunks.map((chunk) => ("code" in chunk ? chunk.code : "")).join("\n"),
+  };
+}
 
 function pages(...metadata: object[]) {
   return JSON.stringify(
@@ -151,7 +202,10 @@ function connect(dev: ViteDevServer) {
 }
 
 // Tests that change a file write it again until they see the result: on macOS, a write made while a watcher starts or stops is never reported.
-async function start(files: Record<string, string>, options?: ServerOptions) {
+async function start(
+  files: Record<string, string | Uint8Array>,
+  options?: ServerOptions
+) {
   onTestFinished(() => {
     globalThis.tomekitDev = undefined;
     globalThis.tomekitRuns = 0;
@@ -226,6 +280,21 @@ describe("tomekit()", () => {
     const posts = await loadPosts(dev);
 
     expect(posts.get("hello")?.metadata.title).toBe("Hello");
+  });
+
+  it("serves an image's src in dev as its path from the root", async () => {
+    const { server: dev } = await start(IMAGE_FILES);
+
+    const collections = await loadCollections(dev);
+
+    expect(collections.get("posts")?.get("hello")?.metadata).toStrictEqual({
+      cover: {
+        format: "png",
+        height: 20,
+        src: "/content/posts/post.png",
+        width: 20,
+      },
+    });
   });
 
   it("serves collection names, and nothing for an unknown name", async () => {
@@ -680,6 +749,37 @@ export default defineConfig({
 
     expect(code).toContain("content/posts/hello.md");
     expect(code).not.toContain("NOTES_ONLY");
+  });
+
+  it("hashes the images of only the collections a module imports", async () => {
+    const project = await createProject({
+      ...IMAGE_FILES,
+      "src/server.ts":
+        'import { posts } from "tomekit/content";\nexport default posts.get("hello").metadata.cover.src;\n',
+    });
+
+    const { code } = await bundleImages(project.root, "src/server.ts", true);
+
+    expect(code).toMatch(/"\/assets\/post-[\w-]+\.png"/u);
+    expect(code).not.toContain("note");
+  });
+
+  it("emits each image into the client build under the URL server code reads, even when only server code imports content", async () => {
+    const project = await createProject({
+      ...IMAGE_FILES,
+      "src/main.ts": "export const answer = 42;\n",
+      "src/server.ts":
+        'import { collections } from "tomekit/content";\nexport default collections.names().map((name) => collections.get(name).get(name === "posts" ? "hello" : "a").metadata.cover.src);\n',
+    });
+
+    const server = await bundleImages(project.root, "src/server.ts", true);
+    const client = await bundleImages(project.root, "src/main.ts", false);
+    const urls = server.code.match(/\/assets\/[\w-]+\.png/gu) ?? [];
+
+    expect(client.assets.map((asset) => `/${asset}`).toSorted()).toStrictEqual(
+      urls.toSorted()
+    );
+    expect(urls).toHaveLength(2);
   });
 
   it("splits each module body into its own chunk, imported on demand", async () => {

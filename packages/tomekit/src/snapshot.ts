@@ -12,7 +12,7 @@ import { isNumber, isString } from "./kind";
 import { isPlainObject } from "./value";
 
 /** Changed whenever a snapshot's shape or meaning changes, so older files are dropped. */
-const FORMAT = "5";
+const FORMAT = "6";
 
 /** A path the build read, relative to the root: only the path when it was missing; a folder's `entries` are everything under it, relative to it. */
 type Input =
@@ -22,6 +22,8 @@ type Input =
 /** What a build replays when none of its inputs changed. */
 interface Snapshot {
   documents: number;
+  /** The build's `images`. */
+  images: string[];
   inputs: Input[];
   key: string;
   outputs: FileStat[];
@@ -48,6 +50,9 @@ function isSnapshot(value: unknown): value is Snapshot {
     isString(value.key) &&
     "documents" in value &&
     isNumber(value.documents) &&
+    "images" in value &&
+    Array.isArray(value.images) &&
+    value.images.every(isString) &&
     "started" in value &&
     isNumber(value.started) &&
     "warnings" in value &&
@@ -399,6 +404,7 @@ function writeSnapshot(
   file: string,
   {
     documents,
+    images,
     inputs,
     key,
     marker,
@@ -407,6 +413,7 @@ function writeSnapshot(
     warnings,
   }: {
     documents: number;
+    images: readonly string[];
     inputs: Input[];
     key: string;
     marker: string;
@@ -423,6 +430,7 @@ function writeSnapshot(
 
   const snapshot: Snapshot = {
     documents,
+    images: [...images],
     inputs,
     key,
     outputs: outputs.map((output) =>

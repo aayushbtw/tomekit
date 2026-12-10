@@ -18,6 +18,8 @@ export { MissingDefaultExportError } from "./missing-default-export-error";
 
 export { MissingFileError } from "./missing-file-error";
 
+export { MissingImageError } from "./missing-image-error";
+
 export { MissingModuleError } from "./missing-module-error";
 
 export { MissingPluginError } from "./missing-plugin-error";
@@ -37,6 +39,8 @@ export { TransformResultError } from "./transform-result-error";
 export { UncacheablePluginError } from "./uncacheable-plugin-error";
 
 export { UnknownTransformFieldError } from "./unknown-transform-field-error";
+
+export { UnsupportedImageError } from "./unsupported-image-error";
 
 export { UnserializableInstanceError } from "./unserializable-instance-error";
 

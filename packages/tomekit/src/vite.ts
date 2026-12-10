@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ErrorPayload, Logger, Plugin, ViteDevServer } from "vite";
@@ -243,6 +244,26 @@ function tomekit({
       });
     },
 
+    // Frameworks such as TanStack Start and SolidStart don't copy assets that only server code imports.
+    async generateBundle() {
+      if (this.environment.config.consumer !== "client") {
+        return;
+      }
+
+      const { images } = await load();
+
+      await Promise.all(
+        images.map(async (image) => {
+          this.emitFile({
+            name: path.basename(image),
+            originalFileName: image,
+            source: await readFile(path.join(root, image)),
+            type: "asset",
+          });
+        })
+      );
+    },
+
     configureServer(dev) {
       server = dev;
       watcher = new FileWatcher(async (files) => {
@@ -299,9 +320,14 @@ function tomekit({
 
     // `tomekit/content-modules` is the generated file itself, so its imports of
     // content files resolve relative to it, and Vite watches it like any file.
-    async resolveId(id) {
+    async resolveId(id, importer) {
       if (id === MODULE_ID) {
         return RESOLVED_ID;
+      }
+
+      // Image imports in `tomekit/content` are written relative to `.tomekit/content.js`, which it serves.
+      if (importer === RESOLVED_ID && id.startsWith(".")) {
+        return path.resolve(root, OUTPUT, id);
       }
 
       if (id !== MODULES_ID) {

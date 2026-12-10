@@ -5,7 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ContentBuilder } from "../src/builder";
-import { createProject, SOURCE } from "./project";
+import { createProject, png, SOURCE } from "./project";
 
 const config = `
 import { writeFileSync } from "node:fs";
@@ -71,6 +71,25 @@ export default defineConfig({
 `;
 }
 
+const imaging = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts", { files: "*.md" }),
+      schema: z.object({ title: z.string() }),
+      transform: async ({ metadata }, { image }) => ({
+        metadata: { ...metadata, cover: await image("./cover.png") },
+      }),
+    },
+  },
+});
+`;
+
 declare global {
   var tomekitImports: number | undefined;
   var tomekitLoads: number | undefined;
@@ -79,7 +98,9 @@ declare global {
 
 const HELLO = "---\ntitle: Hello\n---\n";
 
-async function createSnapshotProject(files: Record<string, string> = {}) {
+async function createSnapshotProject(
+  files: Record<string, string | Uint8Array> = {}
+) {
   onTestFinished(() => {
     globalThis.tomekitImports = 0;
     globalThis.tomekitLoads = 0;
@@ -114,11 +135,12 @@ async function build(root: string) {
     root,
   });
 
-  const { code, errors, warnings } = await builder.load();
+  const { code, errors, images, warnings } = await builder.load();
 
   return {
     code,
     errors: errors.map((error) => error.message),
+    images,
     imported: globalThis.tomekitImports !== imports,
     warnings,
   };
@@ -189,6 +211,22 @@ describe("the snapshot in .tomekit", () => {
 
     expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"two!"');
+  });
+
+  it("replays a build's images, and rebuilds after an image is replaced", async () => {
+    const { root, write } = await createSnapshotProject({
+      "content/posts/cover.png": png(1200, 630),
+      "tomekit.config.ts": imaging,
+    });
+
+    const recorded = await record(root);
+
+    await write({ "content/posts/cover.png": png(640, 480) });
+    const rebuilt = await build(root);
+
+    expect(recorded.images).toStrictEqual(["content/posts/cover.png"]);
+    expect(rebuilt).toMatchObject({ imported: true });
+    expect(rebuilt.code).toContain('["width"]:640');
   });
 
   it("never replays a build whose transform read a symlink", async () => {

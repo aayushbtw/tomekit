@@ -4,7 +4,13 @@ import path from "node:path";
 
 import { createImportModule } from "./import-module";
 import { createCollection, createCollections } from "./query";
-import { listSource, PURE, serialize, sourceOf } from "./serialize";
+import {
+  importNameOf,
+  listSource,
+  PURE,
+  serialize,
+  sourceOf,
+} from "./serialize";
 import type { Serialized } from "./serialize";
 import type { ContentValue } from "./value";
 
@@ -97,6 +103,25 @@ export declare const collections: {
 `;
 }
 
+/** Every image the collections' documents import, relative to the root, sorted and once each. */
+function imagesOf(collections: readonly ModuleCollection[]): string[] {
+  const images = collections.flatMap(({ serialized }) =>
+    serialized.flatMap((item) => ("images" in item ? item.images : []))
+  );
+
+  return [...new Set(images)].toSorted();
+}
+
+/** Static imports of `images` for a generated file in `directory`, both relative to the root, so the bundler hashes each image. */
+function imageImports(images: readonly string[], directory: string): string {
+  return images
+    .map(
+      (image) =>
+        `import ${importNameOf(image)} from ${JSON.stringify(path.posix.relative(directory, image))};\n`
+    )
+    .join("");
+}
+
 /**
  * The `tomekit/content` module: one export per collection, so a bundle keeps
  * only the collections it imports, and `collections` for names known at
@@ -110,10 +135,11 @@ function contentModule(collections: readonly ModuleCollection[]): string {
 
   const names = collections.map(({ name }) => name).join(",");
 
-  // The runtime is inlined, so the file imports nothing and runs wherever it is copied or cached.
+  // The runtime is inlined, so the file imports nothing but images and runs wherever it is copied or cached.
+  // A bundle drops an unused collection's code and its image imports, but the plugin's generateBundle still emits every image into the client build.
   // Aliased with "_", which no collection name starts with, so a collection can't shadow it.
   return `${HEADER}
-const _createCollection = ${createCollection.toString()};
+${imageImports(imagesOf(collections), OUTPUT)}const _createCollection = ${createCollection.toString()};
 const _createCollections = ${createCollections.toString()};
 ${exports.join("\n")}
 export const collections = ${PURE}_createCollections({${names}});
@@ -137,10 +163,17 @@ export const importModule = ${PURE}_createImportModule(new Map([${importers.join
 `;
 }
 
-function valueModuleSource(value: ContentValue): string {
-  return `${HEADER}
-export default ${sourceOf(serialize(value))};
-`;
+/** A `valueModule()` body's module at `module`, relative to the root, and the images it imports. */
+function valueModuleSource(value: ContentValue, module: string) {
+  const serialized = serialize(value);
+  const images = "images" in serialized ? serialized.images : [];
+
+  return {
+    images,
+    text: `${HEADER}
+${imageImports(images, path.posix.dirname(module))}export default ${sourceOf(serialized)};
+`,
+  };
 }
 
 const MODULES_TYPES = `${HEADER}
@@ -215,6 +248,7 @@ export {
   contentModule,
   type GeneratedCollection,
   GENERATED_MODULES,
+  imagesOf,
   type ModuleCollection,
   modulesModule,
   OUTPUT,

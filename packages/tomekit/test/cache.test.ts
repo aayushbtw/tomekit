@@ -4,9 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { readCache, writeCache } from "../src/cache";
 import type { BuiltDocument, FileStat } from "../src/collection";
+import { imageOf } from "../src/image";
 import { serialize } from "../src/serialize";
 import type { ContentValue } from "../src/value";
-import { createProject } from "./project";
+import { createProject, png } from "./project";
 
 function documentOf(
   output: ContentValue,
@@ -14,6 +15,7 @@ function documentOf(
 ): BuiltDocument {
   return {
     file: undefined,
+    moduleImages: [],
     moduleText: undefined,
     locate: undefined,
     module: undefined,
@@ -38,6 +40,7 @@ describe("writeCache and readCache", () => {
       ["__proto__"]: { nested: [null, true, "text"] },
       date: new Date(5),
       holes,
+      image: { ...imageOf(png(2, 1), "./a.png", "content/a.png") },
       infinity: -Infinity,
       map: new Map<ContentValue, ContentValue>([[1, new Set(["a"])]]),
       nan: Number.NaN,
@@ -60,6 +63,10 @@ describe("writeCache and readCache", () => {
     });
 
     expect(read.get("one")?.document).toStrictEqual(documentOf(output));
+    // The image's `src` is its import, so a warm build writes the same module as a cold one.
+    expect(read.get("one")?.document.serialized).toMatchObject({
+      images: ["content/a.png"],
+    });
   });
 
   it("give back the files a transform read, with their stats or as missing", async () => {

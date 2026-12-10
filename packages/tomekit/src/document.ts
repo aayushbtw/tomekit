@@ -39,6 +39,8 @@ function assertTransformResult(
 /** A built document, and the file its body points at when the body is a module. */
 interface BuildResult {
   document: ContentValue;
+  /** The images a generated module imports, relative to the root. */
+  moduleImages: readonly string[];
   moduleText: string | undefined;
   /** Relative to the project root. */
   module: string | undefined;
@@ -66,16 +68,21 @@ function generatedPath(
 function moduleOf(
   body: FileModule,
   { collection, root, slug }: { collection: string; root: string; slug: string }
-): Pick<BuildResult, "moduleText" | "module"> {
+): Pick<BuildResult, "moduleImages" | "moduleText" | "module"> {
   const source = moduleSourceOf(body);
 
   switch (source.kind) {
     case "file": {
-      return { moduleText: undefined, module: moduleKey(root, source.path) };
+      return {
+        moduleImages: [],
+        moduleText: undefined,
+        module: moduleKey(root, source.path),
+      };
     }
 
     case "text": {
       return {
+        moduleImages: [],
         moduleText: source.text,
         module: generatedPath(collection, slug, source.extension),
       };
@@ -84,11 +91,10 @@ function moduleOf(
     case "value": {
       const { value } = source;
       assertContentValue(value, ["body"]);
+      const module = generatedPath(collection, slug, "js");
+      const { images, text } = valueModuleSource(value, module);
 
-      return {
-        moduleText: valueModuleSource(value),
-        module: generatedPath(collection, slug, "js"),
-      };
+      return { moduleImages: images, moduleText: text, module };
     }
 
     default: {
@@ -109,9 +115,9 @@ function buildDocument(
 ): BuildResult {
   const body = "body" in result ? result.body : source.body;
 
-  const { moduleText, module } = isFileModule(body)
+  const { moduleImages, moduleText, module } = isFileModule(body)
     ? moduleOf(body, { collection, root, slug: source.slug })
-    : { moduleText: undefined, module: undefined };
+    : { moduleImages: [], moduleText: undefined, module: undefined };
 
   const document = {
     body: module ?? body,
@@ -122,7 +128,7 @@ function buildDocument(
 
   assertContentValue(document);
 
-  return { document, moduleText, module };
+  return { document, moduleImages, moduleText, module };
 }
 
 export { assertTransformResult, buildDocument, type BuildResult, moduleKey };

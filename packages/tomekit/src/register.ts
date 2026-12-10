@@ -44,22 +44,23 @@ try {
   if (build.errors.length > 0) {
     throw new BrokenContentError(build.errors);
   }
+
+  // Bun has no registerHooks, and needs none: it resolves `tomekit/content` through tsconfig `paths`, and an image import to its absolute path.
+  if ("registerHooks" in nodeModule) {
+    nodeModule.registerHooks(
+      contentHooks(
+        new Map([
+          [import.meta.resolve(MODULE_ID), generated("content.js")],
+          [import.meta.resolve(MODULES_ID), generated("content-modules.js")],
+        ]),
+        build.images.map((image) => path.join(root, image))
+      )
+    );
+  }
 } catch (error) {
   console.error(
     `[tomekit] ${error instanceof Error ? error.message : String(error)}`
   );
   // Before the script starts, like a failed `vite build`, and without a stack, which points into tomekit.
   process.exit(1);
-}
-
-// Bun has no registerHooks, and needs none: it resolves `tomekit/content` through tsconfig `paths`.
-if ("registerHooks" in nodeModule) {
-  nodeModule.registerHooks(
-    contentHooks(
-      new Map([
-        [import.meta.resolve(MODULE_ID), generated("content.js")],
-        [import.meta.resolve(MODULES_ID), generated("content-modules.js")],
-      ])
-    )
-  );
 }
