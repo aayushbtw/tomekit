@@ -1,18 +1,23 @@
 import { markdown } from "tomekit/content";
+import { importModule } from "tomekit/content-modules";
 
 import { markdownNotFound, markdownPath, markdownUrl } from "#/lib/markdown";
 import { sections } from "#/lib/sections";
 import { site } from "#/lib/site";
 import { sortedDocs } from "#/lib/sorted-docs";
 
-function markdownResponse(slug: string) {
+async function markdownResponse(slug: string) {
   const page = markdown.get(slug);
 
-  return page
-    ? new Response(page.body, {
-        headers: { "Content-Type": "text/markdown; charset=utf-8" },
-      })
-    : markdownNotFound(markdownPath(slug));
+  if (!page) {
+    return markdownNotFound(markdownPath(slug));
+  }
+
+  const { default: text } = await importModule(page.body);
+
+  return new Response(text, {
+    headers: { "Content-Type": "text/markdown; charset=utf-8" },
+  });
 }
 
 /** The index agents start from, as https://llmstxt.org describes. */

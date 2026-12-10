@@ -6,7 +6,7 @@ import { markdownResponse } from "#/lib/markdown-pages";
 export const Route = createFileRoute("/index.md")({
   server: {
     handlers: {
-      GET: () => markdownResponse(homeSlug),
+      GET: async () => await markdownResponse(homeSlug),
     },
   },
 });

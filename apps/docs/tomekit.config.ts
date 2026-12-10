@@ -2,7 +2,7 @@ import type { ComponentNode } from "@tanstack/markdown";
 import { commentComponentsExtension } from "@tanstack/markdown/extensions/comment-components";
 import { collectMarkdownHeadings } from "@tanstack/markdown/extensions/headings";
 import { parseMarkdown } from "@tanstack/markdown/parser";
-import { defineConfig, defineLoader, directory } from "tomekit";
+import { defineConfig, defineLoader, directory, valueModule } from "tomekit";
 import type { Source } from "tomekit";
 import { z } from "zod";
 
@@ -103,7 +103,9 @@ export default defineConfig({
         const description = metadata.description ?? "";
 
         return {
-          body: `# ${title}\n\n${description}\n\n> Every page: ${new URL("/llms.txt", site.url).href}\n\n${agentMarkdown(body).trimStart()}`,
+          body: valueModule(
+            `# ${title}\n\n${description}\n\n> Every page: ${new URL("/llms.txt", site.url).href}\n\n${agentMarkdown(body).trimStart()}`
+          ),
         };
       },
     },
