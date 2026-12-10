@@ -32,6 +32,8 @@ for (const post of posts.documents()) {
 
 Without it, Node finds the placeholder that the `tomekit` package ships, and the import fails.
 
+A module body, from `fileModule`, `valueModule` or `textModule`, loads only when the script passes it to `importModule`, so a script that reads metadata loads none. A [`valueModule`](/markdown#lazy-bodies) body is plain JavaScript, so `importModule` loads it in Node as it is. An MDX body needs an MDX loader for Node, eg `@mdx-js/node-loader`.
+
 ## vite.config.ts
 
 Vite imports its config before any plugin runs, so the plugin can't provide `tomekit/content` there. Run Vite with `tomekit/register` instead, eg to list the pages to prerender:

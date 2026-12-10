@@ -1,7 +1,10 @@
+import { InvalidModuleExtensionError } from "./errors";
 import { isObject } from "./kind";
 
-// From the registry, because the config imports `fileModule()` through Vite's module runner, a different copy of this module.
-const MODULE_PATH = Symbol.for("tomekit.modulePath");
+// From the registry, because the config imports the module helpers through Vite's module runner, a different copy of this module.
+const MODULE = Symbol.for("tomekit.module");
+
+const EXTENSION = /^[a-z\d]+$/iu;
 
 declare const EXPORTS: unique symbol;
 
@@ -21,15 +24,20 @@ declare const EXPORTS: unique symbol;
 // A string at runtime, so a document stays plain data that crosses a server function or loader.
 type Module<TExports = unknown> = string & { readonly [EXPORTS]: TExports };
 
+type ModuleSource =
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "text"; readonly extension: string; readonly text: string }
+  | { readonly kind: "value"; readonly value: unknown };
+
 /**
  * A file, returned from `transform` as the body, that pages import on demand
- * through `importModule`. Create one with {@link fileModule}.
+ * through `importModule`. Create one with {@link fileModule},
+ * {@link valueModule} or {@link textModule}.
  */
 // Only a symbol key, like `Skipped`, so no plain object matches it by shape.
 interface FileModule<TExports = unknown> {
   readonly [EXPORTS]?: TExports;
-  /** Relative to the project root. */
-  readonly [MODULE_PATH]: string;
+  readonly [MODULE]: ModuleSource;
 }
 
 /**
@@ -47,16 +55,65 @@ interface FileModule<TExports = unknown> {
  * ```
  */
 function fileModule<TExports>(path: string): FileModule<TExports> {
-  return { [MODULE_PATH]: path };
+  return { [MODULE]: { kind: "file", path } };
+}
+
+/**
+ * Makes a value the document's body as its own module's default export, so
+ * only the pages that render it load it, eg Markdown rendered to HTML. It
+ * holds the same values `transform` can return.
+ *
+ * @example
+ * ```ts
+ * import { marked } from "marked";
+ *
+ * transform: ({ body }) => ({ body: valueModule(marked.parse(body, { async: false })) })
+ * // const { default: html } = await importModule(post.body);
+ * ```
+ */
+function valueModule<TValue>(value: TValue): FileModule<{ default: TValue }> {
+  return { [MODULE]: { kind: "value", value } };
+}
+
+/**
+ * Makes text the document's body as a file with this extension, compiled by
+ * your bundler like a file on disk, eg MDX from a CMS with `@mdx-js/rollup`.
+ * The type parameter is what the compiled file exports.
+ *
+ * @param extension Without the dot, eg `"mdx"`.
+ *
+ * @example
+ * ```ts
+ * import type { MDXModule } from "mdx/types";
+ *
+ * transform: ({ body }) => ({ body: textModule<MDXModule>(body, "mdx") })
+ * ```
+ */
+function textModule<TExports>(
+  text: string,
+  extension: string
+): FileModule<TExports> {
+  if (!EXTENSION.test(extension)) {
+    throw new InvalidModuleExtensionError(extension);
+  }
+
+  return { [MODULE]: { extension, kind: "text", text } };
 }
 
 function isFileModule(value: unknown): value is FileModule {
-  return isObject(value) && MODULE_PATH in value;
+  return isObject(value) && MODULE in value;
 }
 
-/** The file a module points at, relative to the project root. */
-function modulePathOf(module: FileModule): string {
-  return module[MODULE_PATH];
+function moduleSourceOf(module: FileModule): ModuleSource {
+  return module[MODULE];
 }
 
-export { type FileModule, fileModule, isFileModule, type Module, modulePathOf };
+export {
+  type FileModule,
+  fileModule,
+  isFileModule,
+  type Module,
+  moduleSourceOf,
+  textModule,
+  valueModule,
+};

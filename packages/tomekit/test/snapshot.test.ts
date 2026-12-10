@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -508,6 +508,29 @@ describe("the snapshot in .tomekit", () => {
 
     expect(rebuilt.imported).toBe(true);
     expect(rebuilt.code).toContain('"Lovelace"');
+  });
+
+  it("replays a build with generated modules, and rebuilds after one is deleted", async () => {
+    const { root } = await createSnapshotProject({
+      "tomekit.config.ts": config
+        .replace("directory }", "directory, valueModule }")
+        .replace(
+          "return { metadata:",
+          "return { body: valueModule(metadata.title), metadata:"
+        ),
+    });
+
+    await record(root);
+    const modules = path.join(root, ".tomekit", "modules", "posts");
+    const names = await readdir(modules);
+    const hello = names.find((name) => name.startsWith("hello."));
+    await rm(path.join(modules, String(hello)));
+    const rebuilt = await build(root);
+
+    expect(rebuilt.imported).toBe(true);
+    await expect(
+      readFile(path.join(modules, String(hello)), "utf-8")
+    ).resolves.toContain('"Hello"');
   });
 
   it("runs a loader other than directory() on every build", async () => {

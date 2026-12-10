@@ -2,8 +2,9 @@ import * as nodeModule from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ContentBuilder, MODULE_ID, MODULES_ID, OUTPUT } from "./builder";
+import { ContentBuilder, MODULE_ID, MODULES_ID } from "./builder";
 import { BrokenContentError } from "./errors";
+import { OUTPUT } from "./generate";
 import { contentHooks } from "./hooks";
 
 const root = process.cwd();

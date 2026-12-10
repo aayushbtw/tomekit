@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import path from "node:path";
 
 import {
@@ -5,8 +6,10 @@ import {
   TransformResultError,
   UnknownTransformFieldError,
 } from "./errors";
+import { GENERATED_MODULES, valueModuleSource } from "./generate";
 import type { Source, TransformResult } from "./index";
-import { isFileModule, modulePathOf } from "./module";
+import { isFileModule, moduleSourceOf } from "./module";
+import type { FileModule } from "./module";
 import { assertContentValue, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
 
@@ -36,8 +39,62 @@ function assertTransformResult(
 /** A built document, and the file its body points at when the body is a module. */
 interface BuildResult {
   document: ContentValue;
+  moduleText: string | undefined;
   /** Relative to the project root. */
   module: string | undefined;
+}
+
+function moduleKey(root: string, file: string): string {
+  return path
+    .relative(root, path.resolve(root, file))
+    .split(path.sep)
+    .join("/");
+}
+
+function generatedPath(
+  collection: string,
+  slug: string,
+  extension: string
+): string {
+  const readable = slug.replaceAll(/[^\w-]/gu, "_").slice(0, 64);
+  // Keeps slugs apart that `readable` merges, or that differ only in case on a case-insensitive file system.
+  const id = hash("sha1", `${collection}/${slug}`, "hex").slice(0, 12);
+
+  return `${GENERATED_MODULES}/${collection}/${readable}.${id}.${extension}`;
+}
+
+function moduleOf(
+  body: FileModule,
+  { collection, root, slug }: { collection: string; root: string; slug: string }
+): Pick<BuildResult, "moduleText" | "module"> {
+  const source = moduleSourceOf(body);
+
+  switch (source.kind) {
+    case "file": {
+      return { moduleText: undefined, module: moduleKey(root, source.path) };
+    }
+
+    case "text": {
+      return {
+        moduleText: source.text,
+        module: generatedPath(collection, slug, source.extension),
+      };
+    }
+
+    case "value": {
+      const { value } = source;
+      assertContentValue(value, ["body"]);
+
+      return {
+        moduleText: valueModuleSource(value),
+        module: generatedPath(collection, slug, "js"),
+      };
+    }
+
+    default: {
+      return source satisfies never;
+    }
+  }
 }
 
 /**
@@ -48,17 +105,13 @@ interface BuildResult {
 function buildDocument(
   source: Source<object>,
   result: TransformResult,
-  root: string
+  { collection, root }: { collection: string; root: string }
 ): BuildResult {
   const body = "body" in result ? result.body : source.body;
 
-  // Relative to the root and with `/`, so the same file always gets the same key in `importModule`.
-  const module = isFileModule(body)
-    ? path
-        .relative(root, path.resolve(root, modulePathOf(body)))
-        .split(path.sep)
-        .join("/")
-    : undefined;
+  const { moduleText, module } = isFileModule(body)
+    ? moduleOf(body, { collection, root, slug: source.slug })
+    : { moduleText: undefined, module: undefined };
 
   const document = {
     body: module ?? body,
@@ -69,7 +122,7 @@ function buildDocument(
 
   assertContentValue(document);
 
-  return { document, module };
+  return { document, moduleText, module };
 }
 
-export { assertTransformResult, buildDocument, type BuildResult };
+export { assertTransformResult, buildDocument, type BuildResult, moduleKey };

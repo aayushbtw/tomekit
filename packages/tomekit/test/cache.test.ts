@@ -14,6 +14,7 @@ function documentOf(
 ): BuiltDocument {
   return {
     file: undefined,
+    moduleText: undefined,
     locate: undefined,
     module: undefined,
     output,

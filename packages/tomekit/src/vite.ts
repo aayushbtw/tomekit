@@ -2,10 +2,11 @@ import path from "node:path";
 
 import type { ErrorPayload, Logger, Plugin, ViteDevServer } from "vite";
 
-import { ContentBuilder, MODULE_ID, MODULES_ID, OUTPUT } from "./builder";
+import { ContentBuilder, MODULE_ID, MODULES_ID } from "./builder";
 import type { Build } from "./builder";
 import { BrokenContentError, PluginNotReadyError } from "./errors";
 import type { ContentError } from "./errors";
+import { OUTPUT } from "./generate";
 import { FileWatcher } from "./watcher";
 
 const RESOLVED_ID = `\0${MODULE_ID}`;

@@ -112,6 +112,33 @@ import { Chart } from "../../src/components/chart";
 <Chart />
 ```
 
+## MDX without a file
+
+MDX from a CMS, an API or your own [loader](/collections#your-own-loader) has no file for `fileModule`. Return its text with `textModule` and the extension your bundler compiles. tomekit writes the text to `.tomekit/modules`, and the body renders like a file's:
+
+```ts title="tomekit.config.ts"
+import type { MDXModule } from "mdx/types";
+import { defineConfig, textModule } from "tomekit";
+import { z } from "zod";
+
+import { fetchPages } from "./src/lib/cms";
+
+export default defineConfig({
+  collections: {
+    pages: {
+      loader: { load: async () => ({ entries: await fetchPages() }) },
+      schema: z.strictObject({ title: z.string() }),
+      transform: ({ body }) => ({ body: textModule<MDXModule>(body, "mdx") }),
+    },
+  },
+});
+```
+
+- The extension has letters and digits only, without the dot, eg `"mdx"`. Anything else fails the entry with `InvalidModuleExtensionError`.
+- The file is `.tomekit/modules/<collection>/<slug>.<hash>.mdx`, so a relative import in the MDX resolves from there. Import components through a package or an alias, eg `#/components/chart`.
+- If your MDX plugin has an `include` option, it must match `.tomekit/modules/**` too.
+- When a document is removed, renamed or skipped, the next build deletes its file.
+
 ## Caching
 
 `cached` from `tomekit/vite` wraps one plugin and keeps what its `transform` returns for each file in `.tomekit/cache/plugins`. The next `vite build` or dev server reuses a file's result instead of compiling it again. The plugin's other hooks run as before.

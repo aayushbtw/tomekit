@@ -1,9 +1,10 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { ContentBuilder, OUTPUT } from "./builder";
+import { ContentBuilder } from "./builder";
 import type { Build, BuilderOptions } from "./builder";
 import { BrokenContentError } from "./errors";
+import { OUTPUT } from "./generate";
 import { FileWatcher } from "./watcher";
 
 const USAGE = `Usage: tomekit <command> [--config <file>]

@@ -108,9 +108,14 @@ function isWholeValue(value: unknown): value is Date | RegExp | URL {
 /**
  * Checks that a value can be written into content, and throws an
  * `UnserializableValueError` naming the key path of the first one that cannot.
+ *
+ * @param at Where `value` sits, so the key path starts there, eg `["body"]`.
  */
-function assertContentValue(value: unknown): asserts value is ContentValue {
-  assertValueAt(value, [], new WeakSet<object>());
+function assertContentValue(
+  value: unknown,
+  at: readonly PathSegment[] = []
+): asserts value is ContentValue {
+  assertValueAt(value, [...at], new WeakSet<object>());
 }
 
 // `path` is one stack shared by the whole walk, so key paths are only built when a check throws.

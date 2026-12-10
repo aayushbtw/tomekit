@@ -10,6 +10,8 @@ export { DuplicateCachedPluginError } from "./duplicate-cached-plugin-error";
 
 export { InvalidConfigError } from "./invalid-config-error";
 
+export { InvalidModuleExtensionError } from "./invalid-module-extension-error";
+
 export { MisplacedModuleError } from "./misplaced-module-error";
 
 export { MissingDefaultExportError } from "./missing-default-export-error";

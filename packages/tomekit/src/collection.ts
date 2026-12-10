@@ -39,6 +39,7 @@ interface BuiltDocument {
   serialized: Serialized;
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
+  moduleText: string | undefined;
   /** Where a metadata key is written, when the loader can tell. */
   locate: Locate | undefined;
   /** The file the body points at, relative to the root, when the body is a module. */
@@ -313,6 +314,7 @@ function duplicateSlug(
 
 /** What `transform` made of a source, ready for the generated module. */
 interface Transformed {
+  moduleText: string | undefined;
   module: string | undefined;
   output: ContentValue | Skipped;
   reads: FileStat[];
@@ -355,6 +357,7 @@ async function transformSource(
 
   if (result instanceof Skipped) {
     return {
+      moduleText: undefined,
       module: undefined,
       output: result,
       reads: [...recorded.values()],
@@ -362,19 +365,24 @@ async function transformSource(
     };
   }
 
-  const { document, module } = timed(profile, "serialize", () => {
+  const { document, moduleText, module } = timed(profile, "serialize", () => {
     assertTransformResult(result);
 
-    return buildDocument(source, result, root);
+    return buildDocument(source, result, { collection: name, root });
   });
 
-  if (module !== undefined && !(await isFile(path.join(root, module)))) {
+  if (
+    module !== undefined &&
+    moduleText === undefined &&
+    !(await isFile(path.join(root, module)))
+  ) {
     throw new MissingModuleError(module);
   }
 
   const serialized = timed(profile, "serialize", () => serialize(document));
 
   return {
+    moduleText,
     module,
     output: document,
     reads: [...recorded.values()],

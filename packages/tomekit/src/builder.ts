@@ -1,15 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { runnerImport } from "vite";
 
 import { cacheKey, codeKey, readCache, writeCache } from "./cache";
 import { loadCollection } from "./collection";
-import type { CollectionResult, EntryCache, WatchGroup } from "./collection";
+import type {
+  BuiltDocument,
+  CollectionResult,
+  EntryCache,
+  WatchGroup,
+} from "./collection";
 import { configIssues } from "./config";
 import { isReplayable } from "./directory";
+import { moduleKey } from "./document";
 import {
   ConfigLoadError,
   InvalidConfigError,
@@ -18,6 +24,9 @@ import {
 import type { ContentError } from "./errors";
 import {
   contentModule,
+  GENERATED_MODULES,
+  OUTPUT,
+  writeChanged,
   writeModule,
   writeModules,
   writeTypes,
@@ -39,9 +48,6 @@ import { contains } from "./watcher";
 const MODULE_ID = "tomekit/content";
 
 const MODULES_ID = "tomekit/content-modules";
-
-/** The folder, relative to the root, that holds `content.js` and `content.d.ts`. */
-const OUTPUT = ".tomekit";
 
 const OUTPUTS = [
   "content.d.ts",
@@ -124,6 +130,35 @@ function packageFiles(configPath: string, root: string): string[] {
     : [file, ...packageFiles(folder, root)];
 }
 
+async function isDirectory(folder: string): Promise<boolean> {
+  try {
+    const stats = await stat(folder);
+
+    return stats.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function generatedModuleFiles(root: string): Promise<Set<string>> {
+  try {
+    const entries = await readdir(path.join(root, GENERATED_MODULES), {
+      recursive: true,
+      withFileTypes: true,
+    });
+
+    return new Set(
+      entries.flatMap((entry) =>
+        entry.isFile()
+          ? [moduleKey(root, path.join(entry.parentPath, entry.name))]
+          : []
+      )
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 function isConfig(value: unknown): value is Config {
   return (
     isPlainObject(value) &&
@@ -158,6 +193,9 @@ class ContentBuilder {
   /** Bumped on every change, so a build that started before it doesn't keep stale results. */
   #version = 0;
   #build: Promise<Build> | undefined;
+  #generatedModules: Set<string> | undefined;
+  /** The text this builder wrote to each generated module, so an unchanged one isn't read again. */
+  readonly #writtenModules = new Map<string, string>();
   #checkedTsconfig = false;
   // Read once, so every adapter gets the same answer from the same variable.
   readonly #profiling = isProfiling();
@@ -452,12 +490,18 @@ class ContentBuilder {
       ...references.errors,
     ];
 
+    const kept = collections.flatMap(({ documents }) => documents);
+
     const modules = [
       ...new Set(
-        collections.flatMap(({ documents }) =>
-          documents.flatMap(({ module }) =>
-            module === undefined ? [] : [module]
-          )
+        kept.flatMap(({ module }) => (module === undefined ? [] : [module]))
+      ),
+    ];
+
+    const sourceModules = [
+      ...new Set(
+        kept.flatMap(({ module, moduleText }) =>
+          module === undefined || moduleText !== undefined ? [] : [module]
         )
       ),
     ];
@@ -470,7 +514,7 @@ class ContentBuilder {
       empty: loaded.some(({ documents }) => documents.length === 0),
       errors,
       hasLockfile: key !== undefined,
-      modules,
+      modules: sourceModules,
     });
 
     profile?.lap("references");
@@ -485,6 +529,7 @@ class ContentBuilder {
 
     profile?.lap("generate");
     let typesWritten: string | undefined;
+    let generatedModules: string[] = [];
 
     // A build a change made stale leaves the files to the build after it.
     const current = this.#version === version;
@@ -492,13 +537,16 @@ class ContentBuilder {
     if (current) {
       const directory = path.join(root, OUTPUT);
 
-      const generated = collections.map(({ documents, name }) => ({
+      const slugs = collections.map(({ documents, name }) => ({
         name,
         slugs: documents.map((document) => document.slug),
       }));
 
-      const [types] = await Promise.all([
-        writeTypes(directory, configPath, generated),
+      let types: boolean;
+
+      [types, generatedModules] = await Promise.all([
+        writeTypes(directory, configPath, slugs),
+        this.#writeGeneratedModules(kept),
         writeModule(directory, code),
         writeModules(directory, modules),
         ...loaded.map(async (collection) => {
@@ -525,7 +573,12 @@ class ContentBuilder {
     );
 
     if (snapshot !== undefined && current) {
-      await this.#saveSnapshot(snapshot, { documents, inputs, warnings });
+      await this.#saveSnapshot(snapshot, {
+        documents,
+        generatedModules,
+        inputs,
+        warnings,
+      });
     }
 
     profile?.lap("write");
@@ -622,10 +675,12 @@ class ContentBuilder {
     snapshot: SnapshotStart,
     {
       documents,
+      generatedModules,
       inputs,
       warnings,
     }: {
       documents: number;
+      generatedModules: readonly string[];
       inputs: Promise<Input[] | undefined>;
       warnings: readonly string[];
     }
@@ -643,7 +698,10 @@ class ContentBuilder {
         inputs: listed,
         key: snapshot.key,
         marker: snapshot.marker,
-        outputs: OUTPUTS.map((output) => path.join(root, OUTPUT, output)),
+        outputs: [
+          ...OUTPUTS.map((output) => path.join(root, OUTPUT, output)),
+          ...generatedModules.map((module) => path.join(root, module)),
+        ],
         root,
         warnings,
       });
@@ -729,6 +787,51 @@ class ContentBuilder {
     }
   }
 
+  async #writeGeneratedModules(
+    documents: readonly BuiltDocument[]
+  ): Promise<string[]> {
+    const { root } = this.#options;
+    const written = this.#writtenModules;
+
+    if (await isDirectory(path.join(root, GENERATED_MODULES))) {
+      this.#generatedModules ??= await generatedModuleFiles(root);
+    } else {
+      this.#generatedModules = new Set();
+      written.clear();
+    }
+
+    const onDisk = this.#generatedModules;
+    const kept = new Set<string>();
+
+    await Promise.all(
+      documents.map(async ({ module, moduleText }) => {
+        if (module === undefined || moduleText === undefined) {
+          return;
+        }
+
+        kept.add(module);
+        onDisk.add(module);
+
+        if (written.get(module) !== moduleText) {
+          written.set(module, moduleText);
+          await writeChanged(path.join(root, module), moduleText);
+        }
+      })
+    );
+
+    await Promise.all(
+      [...onDisk].map(async (file) => {
+        if (!kept.has(file)) {
+          onDisk.delete(file);
+          written.delete(file);
+          await rm(path.join(root, file), { force: true });
+        }
+      })
+    );
+
+    return [...kept];
+  }
+
   /** A warning when the root tsconfig does not map `tomekit/content` to the generated types. */
   async #firstTsconfigWarning(): Promise<string | undefined> {
     if (this.#checkedTsconfig) {
@@ -764,6 +867,5 @@ export {
   ContentBuilder,
   MODULE_ID,
   MODULES_ID,
-  OUTPUT,
   type WatchTarget,
 };

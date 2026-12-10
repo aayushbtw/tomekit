@@ -654,7 +654,13 @@ export { directory, type DirectoryOptions } from "./directory";
 
 export { file, type FileOptions } from "./file";
 
-export { type FileModule, fileModule, type Module } from "./module";
+export {
+  type FileModule,
+  fileModule,
+  type Module,
+  textModule,
+  valueModule,
+} from "./module";
 
 export type { Collection, LookupKey } from "./query";
 
@@ -667,6 +673,7 @@ export {
   ContentError,
   DuplicateCachedPluginError,
   InvalidConfigError,
+  InvalidModuleExtensionError,
   MisplacedModuleError,
   MissingDefaultExportError,
   MissingFileError,

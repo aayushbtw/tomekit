@@ -9,7 +9,7 @@ import {
   UnserializableValueError,
 } from "../src/errors";
 import type { Source } from "../src/index";
-import { fileModule } from "../src/module";
+import { fileModule, textModule, valueModule } from "../src/module";
 
 const source: Source<object> = {
   body: "Text",
@@ -17,6 +17,8 @@ const source: Source<object> = {
   metadata: { title: "A" },
   slug: "a",
 };
+
+const at = { collection: "posts", root: "/root" };
 
 describe(assertTransformResult, () => {
   it("accepts an object with metadata, body, both or neither", () => {
@@ -57,19 +59,17 @@ describe(assertTransformResult, () => {
 
 describe(buildDocument, () => {
   it("keeps whatever the result leaves out", () => {
-    expect(buildDocument(source, {}, "/root")).toStrictEqual({
+    expect(buildDocument(source, {}, at)).toStrictEqual({
       document: source,
+      moduleText: undefined,
       module: undefined,
     });
   });
 
   it("replaces metadata and body when the result has them, even as undefined", () => {
     expect(
-      buildDocument(
-        source,
-        { body: undefined, metadata: { title: "B" } },
-        "/root"
-      ).document
+      buildDocument(source, { body: undefined, metadata: { title: "B" } }, at)
+        .document
     ).toStrictEqual({
       body: undefined,
       file: source.file,
@@ -80,33 +80,82 @@ describe(buildDocument, () => {
 
   it("names the key path of a value that cannot be written", () => {
     expect(() =>
-      buildDocument(source, { metadata: { at: Symbol("x") } }, "/root")
+      buildDocument(source, { metadata: { at: Symbol("x") } }, at)
     ).toThrow(UnserializableValueError);
     expect(() =>
-      buildDocument(source, { metadata: { at: Symbol("x") } }, "/root")
+      buildDocument(source, { metadata: { at: Symbol("x") } }, at)
     ).toThrow("cannot write a symbol at metadata.at into content");
   });
 
   it("writes a module body as its path from the root", () => {
     expect(
-      buildDocument(
-        source,
-        { body: fileModule("/root/content/./a.mdx") },
-        "/root"
-      )
+      buildDocument(source, { body: fileModule("/root/content/./a.mdx") }, at)
     ).toStrictEqual({
       document: { ...source, body: "content/a.mdx" },
+      moduleText: undefined,
       module: "content/a.mdx",
     });
   });
 
-  it("rejects a module anywhere but the body", () => {
+  it("writes a value module body as the path of a generated module that exports the value", async () => {
+    const value = { date: new Date(5), html: "<p>A</p>" };
+    const built = buildDocument(source, { body: valueModule(value) }, at);
+
+    expect(built.module).toMatch(
+      /^\.tomekit\/modules\/posts\/a\.[\da-f]{12}\.js$/u
+    );
+    expect(built.document).toStrictEqual({ ...source, body: built.module });
+
+    const exports: unknown = await import(
+      /* @vite-ignore */
+      `data:text/javascript,${encodeURIComponent(built.moduleText ?? "")}`
+    );
+
+    expect(exports).toHaveProperty("default", value);
+  });
+
+  it("writes a text module body as a generated file with its extension and the text as it is", () => {
+    const built = buildDocument(
+      source,
+      { body: textModule("# A\n\n<Chart />\n", "mdx") },
+      at
+    );
+
+    expect(built.module).toMatch(
+      /^\.tomekit\/modules\/posts\/a\.[\da-f]{12}\.mdx$/u
+    );
+    expect(built.moduleText).toBe("# A\n\n<Chart />\n");
+  });
+
+  it("gives slugs that differ only in case or in characters a file name can't hold their own files", () => {
+    const modules = ["a", "A", "a/b", "a_b", "a:b"].map(
+      (slug) =>
+        buildDocument({ ...source, slug }, { body: valueModule(1) }, at).module
+    );
+
+    expect(new Set(modules.map((module) => module?.toLowerCase())).size).toBe(
+      5
+    );
+    expect(modules.every((module) => module?.split("/").length === 4)).toBe(
+      true
+    );
+  });
+
+  it("names the key path inside a value module that cannot be written", () => {
     expect(() =>
-      buildDocument(
-        source,
-        { metadata: { intro: fileModule("content/a.mdx") } },
-        "/root"
-      )
-    ).toThrow(new MisplacedModuleError("metadata.intro"));
+      buildDocument(source, { body: valueModule({ at: Symbol("x") }) }, at)
+    ).toThrow("cannot write a symbol at body.at into content");
+  });
+
+  it("rejects a module anywhere but the body", () => {
+    for (const module of [
+      fileModule("content/a.mdx"),
+      valueModule("A"),
+      textModule("A", "mdx"),
+    ]) {
+      expect(() =>
+        buildDocument(source, { metadata: { intro: module } }, at)
+      ).toThrow(new MisplacedModuleError("metadata.intro"));
+    }
   });
 });

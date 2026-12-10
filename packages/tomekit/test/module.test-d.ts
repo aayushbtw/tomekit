@@ -2,7 +2,13 @@
 import { z } from "zod";
 
 import { importModule } from "../src/content-modules";
-import { defineCollection, directory, fileModule } from "../src/index";
+import {
+  defineCollection,
+  directory,
+  fileModule,
+  textModule,
+  valueModule,
+} from "../src/index";
 import type { Collection, InferDocument, Module } from "../src/index";
 
 interface PostModule {
@@ -39,3 +45,37 @@ export async function plainString() {
   // @ts-expect-error a plain string is not a module
   return await importModule("content/posts/hello.mdx");
 }
+
+const pages = read(
+  defineCollection({
+    loader: directory("content/pages"),
+    schema: z.object({ title: z.string() }),
+    transform: (source) => ({ body: valueModule({ html: source.body }) }),
+  })
+);
+
+export async function html(module: Module<{ default: { html: string } }>) {
+  const { default: value } = await importModule(module);
+
+  return value.html;
+}
+
+export const page: Module<{ default: { html: string } }> | undefined =
+  pages.get("about")?.body;
+
+const remote = read(
+  defineCollection({
+    loader: { load: () => ({ entries: [] }) },
+    schema: z.object({}),
+    transform: (source) => ({
+      body: textModule<PostModule>(source.body, "mdx"),
+    }),
+  })
+);
+
+export const remoteBody: Module<PostModule> | undefined =
+  remote.get("cms")?.body;
+
+// @ts-expect-error a value module exports the value's type
+export const wrong: Module<{ default: number }> | undefined =
+  pages.get("about")?.body;

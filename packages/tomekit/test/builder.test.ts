@@ -1,10 +1,12 @@
-import { readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ContentBuilder } from "../src/builder";
 import { ConfigLoadError } from "../src/errors";
+import { isFunction, isObject } from "../src/kind";
 import { createProject, SOURCE } from "./project";
 
 // Counts `load` runs on `globalThis`, which the config shares with the test
@@ -184,6 +186,30 @@ export default defineConfig({
         return metadata.draft
           ? skip("draft")
           : { body: await readFile(\`snippets/\${slug}.ts\`, "utf-8") };
+      },
+    },
+  },
+});
+`;
+
+const valueAndTextModules = `
+import { z } from "zod";
+import { defineConfig, directory, textModule, valueModule } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    pages: {
+      loader: { load: () => ({ entries: [{ body: "# From a CMS\\n", slug: "cms" }] }) },
+      schema: z.object({}),
+      transform: ({ body }) => ({ body: textModule(body, "mdx") }),
+    },
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ draft: z.boolean().optional(), title: z.string() }),
+      transform: ({ body, metadata }, { skip }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+
+        return metadata.draft ? skip() : { body: valueModule("<p>" + body.trim() + "</p>") };
       },
     },
   },
@@ -621,6 +647,135 @@ export default defineConfig({
         expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
       ],
     });
+  });
+});
+
+function isImportModule(
+  value: unknown
+): value is { importModule: (module: string) => Promise<object> } {
+  return (
+    isObject(value) && "importModule" in value && isFunction(value.importModule)
+  );
+}
+
+async function generatedModules(root: string) {
+  const entries = await readdir(path.join(root, ".tomekit", "modules"), {
+    recursive: true,
+    withFileTypes: true,
+  }).catch(() => []);
+
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      path.relative(
+        path.join(root, ".tomekit", "modules"),
+        path.join(entry.parentPath, entry.name)
+      )
+    )
+    .toSorted();
+}
+
+describe("generated modules", () => {
+  it("writes each to .tomekit/modules, where only importModule loads it", async () => {
+    const { builder, project } = await createBuilder({
+      "content/posts/hello.md": `${HELLO}Hello body\n`,
+      "tomekit.config.ts": valueAndTextModules,
+    });
+
+    const { code, errors } = await builder.load();
+    const post = /\.tomekit\/modules\/posts\/hello\.[\da-f]+\.js/u.exec(code);
+    const page = /\.tomekit\/modules\/pages\/cms\.[\da-f]+\.mdx/u.exec(code);
+
+    const modules: unknown = await import(
+      /* @vite-ignore */
+      pathToFileURL(path.join(project.root, ".tomekit", "content-modules.js"))
+        .href
+    );
+
+    expect(errors).toStrictEqual([]);
+    expect(code).not.toContain("Hello body");
+    expect(modules).toHaveProperty("importModule");
+    expect(isImportModule(modules)).toBe(true);
+    await expect(
+      isImportModule(modules) ? modules.importModule(String(post)) : undefined
+    ).resolves.toHaveProperty("default", "<p>Hello body</p>");
+    await expect(
+      readFile(path.join(project.root, String(page)), "utf-8")
+    ).resolves.toBe("# From a CMS\n");
+  });
+
+  it("removes one once its slug is renamed or skipped, or when no document points at it", async () => {
+    const { builder, changed, project } = await createBuilder({
+      ".tomekit/modules/posts/old.js": "export default 1;\n",
+      "content/posts/draft.md": "---\ntitle: Draft\n---\n",
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": valueAndTextModules,
+    });
+
+    await builder.load();
+    const before = await generatedModules(project.root);
+
+    await rm(path.join(project.root, "content/posts/hello.md"));
+    await project.write({
+      "content/posts/draft.md": "---\ntitle: Draft\ndraft: true\n---\n",
+      "content/posts/hi.md": HELLO,
+    });
+    changed("content/posts/hello.md");
+    await builder.load();
+
+    expect(before).toStrictEqual([
+      expect.stringMatching(/^pages\/cms\./u),
+      expect.stringMatching(/^posts\/draft\./u),
+      expect.stringMatching(/^posts\/hello\./u),
+    ]);
+    await expect(generatedModules(project.root)).resolves.toStrictEqual([
+      before[0],
+      expect.stringMatching(/^posts\/hi\./u),
+    ]);
+  });
+
+  it("writes every one again after .tomekit is deleted while the builder runs", async () => {
+    const { builder, changed, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": valueAndTextModules,
+    });
+
+    await builder.load();
+    const before = await generatedModules(project.root);
+
+    await rm(path.join(project.root, ".tomekit"), {
+      force: true,
+      recursive: true,
+    });
+    await project.write({ "content/posts/later.md": HELLO });
+    changed("content/posts/later.md");
+    await builder.load();
+
+    await expect(generatedModules(project.root)).resolves.toStrictEqual(
+      expect.arrayContaining(before)
+    );
+  });
+
+  it("writes a missing or changed one again in a new process without rerunning its transform", async () => {
+    const { root } = await createCachedProject({
+      "content/posts/world.md": `${HELLO}World body\n`,
+      "tomekit.config.ts": valueAndTextModules,
+    });
+
+    await buildInNewProcess(root);
+    const before = await generatedModules(root);
+    const [, hello, world] = before;
+    const modules = path.join(root, ".tomekit", "modules");
+    await rm(path.join(modules, String(hello)));
+    await writeFile(path.join(modules, String(world)), "changed");
+
+    const { transforms } = await buildInNewProcess(root);
+
+    expect(transforms).toBe(0);
+    await expect(generatedModules(root)).resolves.toStrictEqual(before);
+    await expect(
+      readFile(path.join(modules, String(world)), "utf-8")
+    ).resolves.toContain('"<p>World body</p>"');
   });
 });
 

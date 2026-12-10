@@ -716,6 +716,70 @@ export default async () => (await importModule(posts.get("hello").body)).default
     expect(entry?.dynamicImports).toContain(body?.fileName);
   });
 
+  it("splits each generated module into its own chunk, compiling text by its extension", async () => {
+    const project = await createProject({
+      "content/posts/hello.md": `${HELLO}VALUE_BODY\n`,
+      "src/main.ts": `import { pages, posts } from "tomekit/content";
+import { importModule } from "tomekit/content-modules";
+export const post = async () => (await importModule(posts.get("hello").body)).default;
+export const page = async () => (await importModule(pages.get("cms").body)).default;
+`,
+      "tomekit.config.ts": `
+import { z } from "zod";
+import { defineConfig, directory, textModule, valueModule } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    pages: {
+      loader: { load: () => ({ entries: [{ body: "TEXT_BODY", slug: "cms" }] }) },
+      schema: z.object({}),
+      transform: ({ body }) => ({ body: textModule(body, "shout") }),
+    },
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ title: z.string() }),
+      transform: ({ body }) => ({ body: valueModule(body.trim()) }),
+    },
+  },
+});
+`,
+    });
+    const output = await build({
+      build: {
+        rolldownOptions: { input: "src/main.ts" },
+        ssr: true,
+        write: false,
+      },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [
+        tomekit(),
+        {
+          name: "shout",
+          transform: (code, id) =>
+            id.endsWith(".shout")
+              ? `export default ${JSON.stringify(code.toLowerCase())};`
+              : undefined,
+        },
+      ],
+      root: project.root,
+    });
+
+    const chunks = [output]
+      .flat()
+      .flatMap((result) => ("output" in result ? result.output : []))
+      .flatMap((chunk) => ("code" in chunk ? [chunk] : []));
+
+    const entry = chunks.find((chunk) => chunk.isEntry);
+    const value = chunks.find((chunk) => chunk.code.includes("VALUE_BODY"));
+    const text = chunks.find((chunk) => chunk.code.includes("text_body"));
+
+    expect(entry?.code).not.toMatch(/VALUE_BODY|text_body/iu);
+    expect(entry?.dynamicImports).toStrictEqual(
+      expect.arrayContaining([value?.fileName, text?.fileName])
+    );
+  });
+
   it("fails on broken content even when nothing imports it", async () => {
     const project = await createProject({
       "content/posts/a.md": "---\ntitle: A\n---\n",

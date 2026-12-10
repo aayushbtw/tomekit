@@ -6,9 +6,9 @@ Paths are relative to `packages/tomekit/src`.
 | --- | --- | --- |
 | Public types + config | `index.ts` | Types, `define*` helpers and the error classes. No IO |
 | Runtime | `query.ts`, `import-module.ts`, `content.ts`, `content-modules.ts` | Ships to users' servers. Keep it tiny |
-| Pure core | `errors/` (one class per file), `kind.ts` (type checks without `typeof`), `value.ts` (`ContentValue` and its checks), `skipped.ts`, `module.ts` (`fileModule` bodies), `config.ts` (config checks), `parse.ts` (a Markdown or data file into entries), `validate.ts` (an entry through the schema), `document.ts` (a source plus a transform result), `reference.ts` (reference checks), `serialize.ts`, `generate.ts` (source strings), `profile.ts` | No disk, no Vite, no state. Input in, result out |
+| Pure core | `errors/` (one class per file), `kind.ts` (type checks without `typeof`), `value.ts` (`ContentValue` and its checks), `skipped.ts`, `module.ts` (`fileModule`, `valueModule` and `textModule` bodies), `config.ts` (config checks), `parse.ts` (a Markdown or data file into entries), `validate.ts` (an entry through the schema), `document.ts` (a source plus a transform result), `reference.ts` (reference checks), `serialize.ts`, `generate.ts` (source strings, and the `.tomekit` folder they go in), `profile.ts` | No disk, no Vite, no state. Input in, result out |
 | IO | `directory.ts`, `file.ts` (the built-in loaders), `collection.ts`, `cache.ts` (transform cache on disk), `snapshot.ts` (a build's inputs and warnings on disk, replayed when none changed), `plugin-cache.ts` (`PluginCache`, a Vite plugin's transform results on disk), `watcher.ts` (`FileWatcher`) | `collection.ts` runs a loader, validates and transforms, and returns `{ documents, errors, warnings }` |
-| State | `builder.ts` (`ContentBuilder`) | Owns config, per-collection results and caches, and the in-flight build. Knows nothing about how errors are shown |
+| State | `builder.ts` (`ContentBuilder`) | Owns config, per-collection results and caches, the in-flight build, and which generated modules are on disk (writes and prunes them). Knows nothing about how errors are shown |
 | Adapters | `vite.ts` (+ `cached.ts`), `cli.ts` (+ `bin.ts`), `register.ts` (+ `hooks.ts`) | Drive a `ContentBuilder` and report results. No content logic |
 
 - New logic goes into the lowest layer that can hold it.

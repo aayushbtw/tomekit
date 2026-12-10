@@ -47,6 +47,7 @@ type EncodedList = readonly Encoded[];
 /** One document in a cache file. */
 interface CacheRecord {
   file?: string;
+  moduleText?: string;
   hash: string;
   /** The output as `serialize` wrote it, when it is JSON. */
   json?: string;
@@ -138,16 +139,29 @@ function isEncoded(value: unknown): value is Encoded {
   return isPlainObject(value) && Object.values(value).every(isEncoded);
 }
 
+function hasOptionalFields(
+  value: unknown
+): value is Pick<CacheRecord, "file" | "module" | "moduleText" | "reads"> {
+  return (
+    isPlainObject(value) &&
+    !(
+      ("file" in value && !isString(value.file)) ||
+      ("module" in value && !isString(value.module)) ||
+      ("moduleText" in value &&
+        !("module" in value && isString(value.moduleText))) ||
+      ("reads" in value &&
+        !(Array.isArray(value.reads) && value.reads.every(isFileStat)))
+    )
+  );
+}
+
 function isCacheRecord(value: unknown): value is CacheRecord {
   if (
     !isPlainObject(value) ||
     !("hash" in value && isString(value.hash)) ||
     !("slug" in value && isString(value.slug)) ||
     !("setsSlug" in value && isBoolean(value.setsSlug)) ||
-    ("file" in value && !isString(value.file)) ||
-    ("module" in value && !isString(value.module)) ||
-    ("reads" in value &&
-      !(Array.isArray(value.reads) && value.reads.every(isFileStat)))
+    !hasOptionalFields(value)
   ) {
     return false;
   }
@@ -313,10 +327,20 @@ function decode(value: Encoded): ContentValue {
 }
 
 function recordOf(document: BuiltDocument, hash: string): CacheRecord {
-  const { file, module, output, reads, serialized, setsSlug, slug } = document;
+  const {
+    file,
+    moduleText,
+    module,
+    output,
+    reads,
+    serialized,
+    setsSlug,
+    slug,
+  } = document;
 
   const record: CacheRecord = {
     file,
+    moduleText,
     hash,
     module,
     reads: reads.length === 0 ? undefined : reads,
@@ -336,6 +360,7 @@ function recordOf(document: BuiltDocument, hash: string): CacheRecord {
 function documentOf(record: CacheRecord): BuiltDocument {
   const {
     file,
+    moduleText,
     json,
     module,
     reads = [],
@@ -345,7 +370,15 @@ function documentOf(record: CacheRecord): BuiltDocument {
     value,
   } = record;
 
-  const shared = { file, locate: undefined, module, reads, setsSlug, slug };
+  const shared = {
+    file,
+    moduleText,
+    locate: undefined,
+    module,
+    reads,
+    setsSlug,
+    slug,
+  };
 
   if (json !== undefined) {
     const output: unknown = JSON.parse(json);
@@ -464,7 +497,8 @@ async function cacheKey(
 
 /**
  * A collection's cached results, or an empty cache when the file is missing,
- * unreadable, or from another key. Drops documents whose module file is gone.
+ * unreadable, or from another key. Drops documents whose module file is gone,
+ * unless tomekit writes that file itself from the record.
  */
 async function readCache(
   file: string,
@@ -486,6 +520,7 @@ async function readCache(
       parsed.entries.map(
         async (record) =>
           record.module === undefined ||
+          record.moduleText !== undefined ||
           (await isFile(path.join(root, record.module)))
       )
     );

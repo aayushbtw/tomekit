@@ -172,6 +172,9 @@ function Body({ body }: { body: Module<MDXModule> }) {
 }
 ```
 
+- MDX from a loader with no file, eg a CMS: `body: textModule<MDXModule>(body, "mdx")`. tomekit writes it to `.tomekit/modules`; render it the same way.
+- Long or many Markdown bodies: `body: valueModule(html)`, so only the pages that render a body load it. The body is `Module<{ default: T }>`: `const { default: html } = await importModule(post.body)`.
+
 ## Outside Vite
 
 `vite.config.ts` and scripts can't see the plugin.
