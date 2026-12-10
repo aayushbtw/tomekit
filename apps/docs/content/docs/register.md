@@ -28,11 +28,26 @@ for (const post of posts.documents()) {
 }
 ```
 
-`tomekit/register` builds your collections before the script starts, so the script never reads stale content, and then sends imports of `tomekit/content` to `.tomekit/content.js`, and of `tomekit/content-modules` to `.tomekit/content-modules.js`. It reads `tomekit.config.ts` from the current folder and builds the way `vite build` does: broken content stops the script with every error, and `dev` is `false`, so drafts you skip outside dev are left out.
+`tomekit/register` builds your collections before the script starts, so the script never reads stale content, and then sends imports of `tomekit/content` to `.tomekit/content.js`, and of `tomekit/content-modules` to `.tomekit/content-modules.js`. It reads `tomekit.config.ts` from the current folder by default, and builds the way `vite build` does: broken content stops the script with every error, and `dev` is `false`, so drafts you skip outside dev are left out.
 
 Without it, Node finds the placeholder that the `tomekit` package ships, and the import fails.
 
 A module body, from `fileModule`, `valueModule` or `textModule`, loads only when the script passes it to `importModule`, so a script that reads metadata loads none. A [`valueModule`](/markdown#lazy-bodies) body is plain JavaScript, so `importModule` loads it in Node as it is. An MDX body needs an MDX loader for Node, eg `@mdx-js/node-loader`.
+
+### Root and config
+
+`tomekit/register` takes no options, so two environment variables change where it looks:
+
+- `TOMEKIT_ROOT`: the folder with your config, content and `.tomekit`, as an absolute path or relative to the current folder. Defaults to the current folder.
+- `TOMEKIT_CONFIG`: the config file, relative to that root. Defaults to `tomekit.config.ts`.
+
+An empty value counts as unset. In a monorepo, run a script from the repo root against one app:
+
+```sh title="Terminal"
+TOMEKIT_ROOT=apps/web node --import tomekit/register scripts/search-index.ts
+```
+
+> > > > > > > 98563c0 (feat(register): read TOMEKIT_ROOT and TOMEKIT_CONFIG)
 
 ## vite.config.ts
 

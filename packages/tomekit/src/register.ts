@@ -7,14 +7,23 @@ import { BrokenContentError } from "./errors";
 import { OUTPUT } from "./generate";
 import { contentHooks } from "./hooks";
 
-const root = process.cwd();
+function fromEnv(name: string, fallback: string): string {
+  const value = process.env[name];
+
+  return value === undefined || value === "" ? fallback : value;
+}
+
+const root = path.resolve(fromEnv("TOMEKIT_ROOT", "."));
 
 function generated(file: string): string {
   return pathToFileURL(path.join(root, OUTPUT, file)).href;
 }
 
 const builder = new ContentBuilder({
-  configPath: path.join(root, "tomekit.config.ts"),
+  configPath: path.resolve(
+    root,
+    fromEnv("TOMEKIT_CONFIG", "tomekit.config.ts")
+  ),
   dev: false,
   rebuilds: false,
   root,
