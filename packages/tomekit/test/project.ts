@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { onTestFinished } from "vite-plus/test";
@@ -13,7 +14,10 @@ async function writeFiles(
     Object.entries(files).map(async ([file, source]) => {
       const target = path.join(root, file);
       await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, source);
+      // `writeFile` empties the file before writing, so a watcher could read it blank. A dot name is never loaded.
+      const temporary = path.join(path.dirname(target), `.${randomUUID()}`);
+      await writeFile(temporary, source);
+      await rename(temporary, target);
     })
   );
 }
