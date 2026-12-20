@@ -45,7 +45,7 @@ interface FileModule<TExports = unknown> {
  * only by the pages that render it, eg an MDX file with `@mdx-js/rollup`.
  * The type parameter is what the file exports.
  *
- * @param path Relative to the project root, eg `file.path`.
+ * @param path - Relative to the project root, eg `file.path`.
  *
  * @example
  * ```ts
@@ -80,7 +80,7 @@ function valueModule<TValue>(value: TValue): FileModule<{ default: TValue }> {
  * your bundler like a file on disk, eg MDX from a CMS with `@mdx-js/rollup`.
  * The type parameter is what the compiled file exports.
  *
- * @param extension Without the dot, eg `"mdx"`.
+ * @param extension - Without the dot, eg `"mdx"`.
  *
  * @example
  * ```ts

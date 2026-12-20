@@ -78,8 +78,8 @@ function withImagePath<TFields extends object>(
  * The image in `bytes`. Throws `UnsupportedImageError` when its size can't be
  * read or browsers don't show it.
  *
- * @param request What was passed to `image()`.
- * @param file Where `request` resolved, relative to the root, with `/` separators.
+ * @param request - What was passed to `image()`.
+ * @param file - Where `request` resolved, relative to the root, with `/` separators.
  */
 function imageOf(
   bytes: Uint8Array,

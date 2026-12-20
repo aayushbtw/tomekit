@@ -52,7 +52,7 @@ function readIssue(filePath: string, cause: unknown): LoadIssue {
  * Loads the entries in one YAML or JSON file: a list, where each entry has a
  * `slug`, or a map from each slug to its entry.
  *
- * @param filePath Relative to the project root, eg `data/authors.yaml`.
+ * @param filePath - Relative to the project root, eg `data/authors.yaml`.
  *
  * @example
  * ```ts

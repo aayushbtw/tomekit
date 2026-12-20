@@ -313,6 +313,7 @@ describe("tomekit()", () => {
     });
 
     await loadPosts(dev);
+
     expect(globalThis.tomekitRuns).toBe(1);
 
     await expect
@@ -347,6 +348,7 @@ describe("tomekit()", () => {
     };
 
     await loadCollections(dev);
+
     await expect
       .poll(async () => {
         await project.write({
@@ -356,8 +358,10 @@ describe("tomekit()", () => {
         return globalThis.tomekitRuns;
       })
       .toBe(2);
+
     // Waits for the rebuild, which decides whether to reload.
     await loadCollections(dev);
+
     expect(reloads).toStrictEqual([]);
 
     await expect
@@ -390,6 +394,7 @@ describe("tomekit()", () => {
         return sent.some(({ type }) => type === "full-reload");
       })
       .toBeTruthy();
+
     // Lets the rebuild finish before the project is deleted.
     await loadPosts(dev);
   });
@@ -449,6 +454,7 @@ describe("tomekit()", () => {
       .toBeTruthy();
 
     const overlay = sent.find((payload) => payload.type === "error");
+
     expect(overlay?.err.plugin).toBe("tomekit");
     expect(overlay?.err.loc).toStrictEqual({
       column: 1,
@@ -473,11 +479,13 @@ describe("tomekit()", () => {
 
     // Vite replays a buffered error to the first browser only, so the second one tests the resend.
     const first = connect(dev);
+
     await expect
       .poll(() => first.received.join("\n"))
       .toContain('"type":"connected"');
 
     const second = connect(dev);
+
     await expect
       .poll(() => second.received.join("\n"))
       .toContain("content/posts/broken.md:2:1: date:");
@@ -494,6 +502,7 @@ describe("tomekit()", () => {
 
     const collections = await loadCollections(dev);
     const before = collections.get("pages")?.get("0");
+
     expect(before?.metadata.title).toBe("One");
 
     await expect
@@ -526,6 +535,7 @@ describe("tomekit()", () => {
       .toBeTruthy();
 
     const overlay = sent.find((payload) => payload.type === "error");
+
     expect(overlay?.err.loc?.file).toBe(
       path.join(project.root, "tomekit.config.ts")
     );
@@ -574,6 +584,7 @@ describe("tomekit()", () => {
 
     const { client } = dev.environments;
     await client.transformRequest("tomekit/content");
+
     await expect
       .poll(async () => {
         await project.write({ "content/posts/later.md": LATER });

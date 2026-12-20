@@ -154,6 +154,7 @@ describe("tomekit build", () => {
     const { lines, logger } = recorder();
 
     await expect(run(["build"], { logger, root })).resolves.toBe(0);
+
     const content = await importModule(root);
 
     expect(content.slugs()).toStrictEqual(["hello"]);
@@ -362,6 +363,7 @@ describe("tomekit watch", () => {
       // macOS starts a watcher asynchronously, so a write right after a rebuild's `watch` can go unseen.
       async function settled(text: string) {
         await expect.poll(built, { timeout: 5000 }).toContain(text);
+
         await sleep(300);
       }
 

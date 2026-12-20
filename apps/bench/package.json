@@ -9,14 +9,14 @@
     "typecheck": "node src/typecheck.ts"
   },
   "devDependencies": {
-    "@content-collections/core": "^0.15.3",
+    "@content-collections/core": "^0.15.5",
     "@content-collections/mdx": "^0.2.2",
-    "@content-collections/vite": "^0.3.1",
+    "@content-collections/vite": "^0.3.2",
     "@mdx-js/rollup": "^3.1.1",
     "@types/mdx": "^2.0.14",
     "@types/node": "catalog:",
     "esbuild": "^0.28.1",
-    "marked": "^18.0.14",
+    "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remark-frontmatter": "^5.0.0",

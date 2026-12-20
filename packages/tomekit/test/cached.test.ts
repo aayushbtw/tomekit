@@ -124,10 +124,12 @@ describe("cached()", () => {
     const { root } = await createApp();
 
     const first = await buildApp(root);
+
     expect(runs()).toBe(2);
     expect(first.code).toContain('"# A\\n!"');
 
     const second = await buildApp(root);
+
     expect(runs()).toBe(2);
     expect(second.code).toBe(first.code);
   });
@@ -159,13 +161,16 @@ describe("cached()", () => {
 
     await buildApp(root);
     await buildApp(root, { mode: "staging" });
+
     expect(runs()).toBe(4);
 
     await buildApp(root);
     await buildApp(root, { mode: "staging" });
+
     expect(runs()).toBe(4);
 
     await buildApp(root, { build: { sourcemap: true } });
+
     expect(runs()).toBe(6);
   });
 
@@ -177,6 +182,7 @@ describe("cached()", () => {
     await rm(path.join(project.root, "content/b.mdx"));
     await project.write({ "src/main.js": main });
     await buildApp(project.root);
+
     expect(runs()).toBe(2);
 
     await project.write({
@@ -341,7 +347,9 @@ describe("cached() in dev", () => {
       first.environments.client.transformRequest(id),
       first.environments.ssr.transformRequest(id),
     ]);
+
     expect(runs()).toBe(2);
+
     // Closing saves what dev compiled.
     await first.close();
 
@@ -350,6 +358,7 @@ describe("cached() in dev", () => {
       second.environments.client.transformRequest(id),
       second.environments.ssr.transformRequest(id),
     ]);
+
     expect(runs()).toBe(2);
     expect(served.map((result) => result?.code)).toStrictEqual(
       compiled.map((result) => result?.code)
@@ -358,6 +367,7 @@ describe("cached() in dev", () => {
     await project.write({ "content/a.mdx": "# a, edited\n" });
     // Vite's watcher can report ready before it watches the content folder, so the edit's own event may never come.
     second.watcher.emit("change", path.join(project.root, "content/a.mdx"));
+
     await expect
       .poll(
         async () => {

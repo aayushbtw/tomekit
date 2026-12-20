@@ -125,6 +125,7 @@ describe("FileWatcher's onChange", () => {
     await sleep(100);
 
     expect(batches).toHaveLength(1);
+
     open?.();
 
     await expect

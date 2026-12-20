@@ -7,8 +7,8 @@ import { pathToFileURL } from "node:url";
  * its absolute path, as Bun does. They match the resolved URL, not the
  * specifier, since a bundled `vite.config.ts` imports the stub by its file URL.
  *
- * @param generated The generated module's URL, keyed by its stub's URL.
- * @param images Absolute paths of the images the generated module imports.
+ * @param generated - The generated module's URL, keyed by its stub's URL.
+ * @param images - Absolute paths of the images the generated module imports.
  */
 function contentHooks(
   generated: ReadonlyMap<string, string>,

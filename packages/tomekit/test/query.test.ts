@@ -25,6 +25,7 @@ describe(createCollection, () => {
 
   it("works when its members are destructured", () => {
     const { documents, get, has, slugs } = collection;
+
     expect(get("b")?.title).toBe("Beta");
     expect(has("b")).toBe(true);
     expect([documents().length, slugs().length]).toStrictEqual([2, 2]);

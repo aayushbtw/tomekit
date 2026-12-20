@@ -41,7 +41,9 @@ describe(writeTypes, () => {
 
     expect(changed).toBe(true);
     await expect(readdir(directory)).resolves.toStrictEqual(["content.d.ts"]);
+
     const types = await readFile(path.join(directory, "content.d.ts"), "utf-8");
+
     expect(types.split("\n")).toStrictEqual(
       expect.arrayContaining([
         'import type config from "../tomekit.config";',

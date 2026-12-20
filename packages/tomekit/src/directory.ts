@@ -434,7 +434,7 @@ class ParseCache {
  * The slug is the metadata's `slug`, or the file's path inside the directory
  * without the extension, eg `guides/setup`.
  *
- * @param folder Relative to the project root, eg `content/posts`.
+ * @param folder - Relative to the project root, eg `content/posts`.
  *
  * @example
  * ```ts

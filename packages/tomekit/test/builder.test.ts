@@ -314,6 +314,7 @@ describe(ContentBuilder, () => {
     });
 
     const [first, second] = await Promise.all([builder.load(), builder.load()]);
+
     expect(first).toBe(second);
 
     await project.write({
@@ -393,14 +394,17 @@ describe(ContentBuilder, () => {
     await builder.load();
     changed("content/posts/new.md");
     await builder.load();
+
     expect(globalThis.tomekitLoads).toBe(1);
 
     changed("data/pages.json");
     await builder.load();
+
     expect(globalThis.tomekitLoads).toBe(2);
 
     changed("tomekit.config.ts");
     await builder.load();
+
     expect(globalThis.tomekitLoads).toBe(3);
   });
 
@@ -632,6 +636,7 @@ export default defineConfig({
 
     changed("content/posts/new.md");
     await builder.load();
+
     expect(globalThis.tomekitImports).toBe(1);
   }, 15_000);
 
