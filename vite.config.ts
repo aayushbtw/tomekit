@@ -51,16 +51,6 @@ export default defineConfig({
           ],
         },
       },
-      {
-        // oxc#30960: this rule crashes oxlint 1.97 on `declare module`. Drop once vite-plus ships the fix.
-        files: [
-          "packages/tomekit/test/builder.test.ts",
-          "packages/tomekit/test/cached.test.ts",
-          "packages/tomekit/test/snapshot.test.ts",
-          "packages/tomekit/test/vite.test.ts",
-        ],
-        rules: { "anti-slop/require-readable-spacing": "off" },
-      },
     ],
     rules: {
       // The docs site renders TSDoc, whose `@remarks` isn't a JSDoc tag.

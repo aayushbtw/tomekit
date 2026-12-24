@@ -6,8 +6,8 @@ catalog:
   "@types/node": ^26.6.12
   "@vitest/coverage-v8": 5.1.2
   typescript: ^7.1.2
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
-  vite-plus: 1.11.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
   vitest: 5.1.2
   zod: ^4.6.7
 allowBuilds:
@@ -19,7 +19,6 @@ allowBuilds:
 overrides:
   vite@*: "catalog:"
   vitest@*: "catalog:"
-  tsrs: 7.1.0
   "@esbuild-kit/core-utils>esbuild": ^0.25.0
   mdx-bundler>uuid: ^11.1.1
   minimatch@>=7 <11.0.1: ^11.0.1
@@ -29,4 +28,19 @@ overrides:
   ws@>=8 <8.23.0: ^8.23.0
   zod@>=4 <4.6.7: ^4.6.7
 minimumReleaseAgeExclude:
-  - ultracite@8.4.0
+  - "@void/deploy-cloudflare@1.20.0"
+  - "@void/deploy-core@1.20.0"
+  - "@void/edge@1.20.0"
+  - "@void/isr@1.20.0"
+  - "@void/platform@1.20.0"
+  - "@voidzero-dev/vite-plus-core@8.4.5000"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.12.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.12.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.12.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.12.0"
+  - vite-plus@1.12.0
+  - void@1.20.0

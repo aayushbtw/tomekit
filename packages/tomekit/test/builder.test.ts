@@ -293,6 +293,7 @@ async function createBuilder(files: Record<string, string | Uint8Array>) {
     "tomekit.config.ts": config,
     ...files,
   });
+
   const builder = new ContentBuilder({
     configPath: path.join(project.root, "tomekit.config.ts"),
     dev: false,
@@ -501,6 +502,7 @@ export default defineConfig({
     });
 
     const build = await builder.load();
+
     const types = await readFile(
       path.join(project.root, ".tomekit", "content.d.ts"),
       "utf-8"
@@ -683,6 +685,7 @@ export default defineConfig({
     });
 
     await builder.load();
+
     const code = await readFile(
       path.join(project.root, ".tomekit", "content-modules.js"),
       "utf-8"
@@ -702,9 +705,11 @@ export default defineConfig({
     });
 
     const { code, images } = await builder.load();
+
     const imports = [
       ...code.matchAll(/^import (?<binding>\w+) from (?<specifier>.+);$/gmu),
     ].map((match) => match.groups ?? {});
+
     const [png1200, jpeg800] = imports.map(({ binding }) => binding);
 
     expect({
@@ -877,6 +882,7 @@ export default defineConfig({
     const [module] = await generatedModules(root);
     const file = path.join(root, ".tomekit", "modules", String(module));
     const text = await readFile(file, "utf-8");
+
     const { binding, specifier } =
       /^import (?<binding>\w+) from "(?<specifier>.+)";$/mu.exec(text)
         ?.groups ?? {};
@@ -981,6 +987,7 @@ async function createCachedProject(
     "tomekit.config.ts": transforming,
     ...files,
   });
+
   return project;
 }
 

@@ -249,6 +249,7 @@ describe("the snapshot in .tomekit", () => {
 
   it("never replays a build whose transform read a file outside the root", async () => {
     const outside = await createProject({ "hello.ts": "one" });
+
     const { root } = await createSnapshotProject({
       "tomekit.config.ts": reading(path.join(outside.root, "hello.ts")),
     });
@@ -278,6 +279,7 @@ describe("the snapshot in .tomekit", () => {
       "a/hello.md": "---\ntitle: A\n---\n",
       "b/hello.md": "---\ntitle: B\n---\n",
     });
+
     const posts = path.join(root, "content/posts");
 
     await rm(posts, { recursive: true });
@@ -300,6 +302,7 @@ describe("the snapshot in .tomekit", () => {
       "elsewhere/hello.md": "---\ntitle: Elsewhere\n---\n",
       "elsewhere/world.md": "---\ntitle: World\n---\n",
     });
+
     const posts = path.join(root, "content/posts");
     await record(root);
 
@@ -535,9 +538,11 @@ describe("the snapshot in .tomekit", () => {
     ],
   ])("rebuilds after a variable %s changes", async (_, source) => {
     vi.stubEnv("TOMEKIT_SUFFIX", "?");
+
     const { root } = await createSnapshotProject({
       "tomekit.config.ts": source,
     });
+
     await record(root);
 
     vi.stubEnv("TOMEKIT_SUFFIX", "?!");
@@ -593,6 +598,7 @@ describe("the snapshot in .tomekit", () => {
   it("keeps the variables the config sets, and replays after", async () => {
     vi.stubEnv("TOMEKIT_SET", "before");
     vi.stubEnv("TOMEKIT_ADDED", undefined);
+
     const { root } = await createSnapshotProject({
       "tomekit.config.ts": config.replace(
         "export default",
