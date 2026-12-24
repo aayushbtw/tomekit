@@ -216,6 +216,7 @@ async function start(
     "tomekit.config.ts": config,
     ...files,
   });
+
   const messages: string[] = [];
   const logger = createLogger("silent");
   logger.error = (message) => {
@@ -234,6 +235,7 @@ async function start(
     // No Vite watcher: on macOS each folder it adds restarts the FSEvents stream that tomekit's watcher shares, dropping writes made meanwhile.
     server: options ?? { hmr: false, middlewareMode: true, watch: null },
   });
+
   onTestFinished(async () => {
     await server.close();
   });
@@ -670,6 +672,7 @@ describe("vite build", () => {
       "src/read.ts": 'export { collections } from "tomekit/content";\n',
       "tomekit.config.ts": config,
     });
+
     const result = build({
       build: {
         rolldownOptions: { input: "src/read.ts" },
@@ -705,6 +708,7 @@ export default defineConfig({
 });
 `,
     });
+
     const result = build({
       build: {
         rolldownOptions: { input: "src/main.ts" },
@@ -740,6 +744,7 @@ export default defineConfig({
 });
 `,
     });
+
     const output = await build({
       build: {
         rolldownOptions: { input: "src/main.ts" },
@@ -803,6 +808,7 @@ export default async () => (await importModule(posts.get("hello").body)).default
 `,
       "tomekit.config.ts": moduleConfig,
     });
+
     const output = await build({
       build: {
         rolldownOptions: { input: "src/main.ts" },
@@ -855,6 +861,7 @@ export default defineConfig({
 });
 `,
     });
+
     const output = await build({
       build: {
         rolldownOptions: { input: "src/main.ts" },
@@ -898,6 +905,7 @@ export default defineConfig({
       "content/posts/hello.md": HELLO,
       "tomekit.blog.ts": config,
     });
+
     const output = await build({
       build: {
         rolldownOptions: { input: "src/main.ts" },
@@ -928,6 +936,7 @@ export default defineConfig({
       "src/main.ts": "export const answer = 42;\n",
       "tomekit.config.ts": config,
     });
+
     const result = build({
       build: {
         rolldownOptions: { input: "src/main.ts" },
@@ -961,6 +970,7 @@ describe("vite build --watch", () => {
         'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
       "tomekit.config.ts": config,
     });
+
     const watcher = await build({
       build: {
         rolldownOptions: { input: "src/main.ts" },

@@ -80,6 +80,7 @@ function loggerFor(messages: string[]) {
 
 async function buildApp(root: string, options: InlineConfig = {}) {
   const messages: string[] = [];
+
   const output = await build(
     mergeConfig<InlineConfig, InlineConfig>(
       {
@@ -95,6 +96,7 @@ async function buildApp(root: string, options: InlineConfig = {}) {
       options
     )
   );
+
   const code = [output]
     .flat()
     .flatMap((result) => ("output" in result ? result.output : []))
@@ -199,6 +201,7 @@ describe("cached()", () => {
     const { root } = await createApp({
       "vite.config.ts": "export default {};\n",
     });
+
     const plugin = cached(upper());
 
     await buildApp(root, { plugins: [plugin] });
@@ -209,6 +212,7 @@ describe("cached()", () => {
 
   it("caches nothing without a config file, and says so", async () => {
     const { root } = await createApp();
+
     const options: InlineConfig = {
       configFile: false,
       plugins: [cached(upper())],
@@ -287,6 +291,7 @@ export default defineConfig({
 });
 `,
       });
+
       const app = path.join(root, "app");
 
       await buildApp(app);
@@ -330,6 +335,7 @@ async function serve(root: string) {
     root,
     server: { hmr: false, middlewareMode: true },
   });
+
   onTestFinished(async () => {
     await server.close();
   });
@@ -343,6 +349,7 @@ describe("cached() in dev", () => {
     const id = "/content/a.mdx";
 
     const first = await serve(project.root);
+
     const compiled = await Promise.all([
       first.environments.client.transformRequest(id),
       first.environments.ssr.transformRequest(id),
@@ -354,6 +361,7 @@ describe("cached() in dev", () => {
     await first.close();
 
     const second = await serve(project.root);
+
     const served = await Promise.all([
       second.environments.client.transformRequest(id),
       second.environments.ssr.transformRequest(id),
