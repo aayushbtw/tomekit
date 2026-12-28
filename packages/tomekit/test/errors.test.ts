@@ -116,4 +116,28 @@ describe("errors", () => {
 
     expect(error.message).toMatch(/^2 entries have errors:\n/u);
   });
+
+  it("counts problems when one is with a whole collection", () => {
+    const collection = new ContentError(
+      { collection: "posts" },
+      { message: "the loader failed: boom" }
+    );
+
+    expect(new BrokenContentError([collection]).message).toBe(
+      "1 problem in your content:\nposts: the loader failed: boom"
+    );
+    expect(
+      new BrokenContentError([
+        collection,
+        new ContentError({ file: "a.md" }, { line: 2, message: "title: bad" }),
+        new ContentError({ file: "a.md" }, { line: 3, message: "date: bad" }),
+      ]).message
+    ).toMatch(/^3 problems in your content:\n/u);
+  });
+
+  it("says what content can hold, without naming where it came from", () => {
+    expect(new UnserializableValueError("a function", "a").message).toBe(
+      "cannot write a function at a into content. Use plain data: strings, numbers, Dates, Maps, Sets, URLs or RegExps."
+    );
+  });
 });
