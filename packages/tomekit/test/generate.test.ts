@@ -46,7 +46,7 @@ describe(writeTypes, () => {
 
     expect(types.split("\n")).toStrictEqual(
       expect.arrayContaining([
-        'import type config from "../tomekit.config";',
+        'import type _config from "../tomekit.config";',
         'export type CollectionName = "posts" | "notes";',
         '  "posts": "hello" | "guides/setup";',
         '  "notes": never;',
@@ -99,7 +99,7 @@ describe(writeTypes, () => {
 
     await expect(
       readFile(path.join(root, "content.d.ts"), "utf-8")
-    ).resolves.toContain('import type config from "./tomekit.config";');
+    ).resolves.toContain('import type _config from "./tomekit.config";');
   });
 
   it("replaces the file whole, so a reader never sees half of it", async () => {

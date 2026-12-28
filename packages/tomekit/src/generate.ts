@@ -35,7 +35,9 @@ function importPath(from: string, to: string): string {
     .relative(from, to)
     .split(path.sep)
     .join("/")
-    .replace(/\.[cm]?[jt]s$/u, "");
+    .replace(/\.[jt]s$/u, "")
+    // TypeScript doesn't find a `.mts` or `.cts` file by a path without an extension.
+    .replace(/(?<=\.[cm])[jt]s$/u, "js");
 
   return relative.startsWith(".") ? relative : `./${relative}`;
 }
@@ -58,11 +60,11 @@ function typesFile(
 
   return `${HEADER}
 import type { Collection as _Collection, InferDocument as _InferDocument, LookupKey as _LookupKey, WithReferences as _WithReferences, WithSlug as _WithSlug } from "tomekit";
-import type config from ${JSON.stringify(configImport)};
+import type _config from ${JSON.stringify(configImport)};
 
-type _Configs = (typeof config)["collections"];
+type _Configs = (typeof _config)["collections"];
 
-type _References = NonNullable<(typeof config)["references"]>;
+type _References = NonNullable<(typeof _config)["references"]>;
 
 interface _Slugs {
 ${slugs}
