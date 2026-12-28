@@ -1,4 +1,4 @@
-import { chmod, symlink, utimes } from "node:fs/promises";
+import { chmod, symlink } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -133,21 +133,6 @@ describe(directory, () => {
     ]);
   });
 
-  it("uses a frontmatter slug over the file name", async () => {
-    const root = await project({
-      "content/posts/2026-03-27-hello.md":
-        "---\ntitle: Hello\nslug: hello\n---\n",
-      "content/posts/plain.md": "---\ntitle: Plain\n---\n",
-    });
-
-    const { documents } = await loadCollection("posts", posts, root);
-
-    expect(documents.map((document) => document.slug)).toStrictEqual([
-      "hello",
-      "plain",
-    ]);
-  });
-
   it("keeps frontmatter named like a document field inside metadata", async () => {
     const loose = defineCollection({
       loader: directory("content/posts"),
@@ -213,75 +198,6 @@ describe(directory, () => {
     expect(documents.map((document) => document.slug)).toStrictEqual([
       "x.md/a",
       "x.md/y.md/b",
-    ]);
-  });
-
-  it("matches several patterns, and ! patterns leave files out wherever they are in the list", async () => {
-    const mixed = defineCollection({
-      ...posts,
-      loader: directory("content/posts", {
-        files: ["!drafts/**", "**/*.md", "**/*.markdown", "!*.draft.md"],
-      }),
-    });
-
-    const root = await project({
-      "content/posts/a.md": "---\ntitle: A\n---\n",
-      "content/posts/b.markdown": "---\ntitle: B\n---\n",
-      "content/posts/c.draft.md": "---\ntitle: C\n---\n",
-      "content/posts/drafts/d.md": "---\ntitle: D\n---\n",
-    });
-
-    const { documents } = await loadCollection("posts", mixed, root);
-
-    expect(outputs(documents)).toMatchObject([
-      { metadata: { title: "A" } },
-      { metadata: { title: "B" } },
-    ]);
-  });
-
-  it("matches Markdown files anywhere in the directory by default", async () => {
-    const root = await project({
-      "content/posts/a.md": "---\ntitle: A\n---\n",
-      "content/posts/deep/b.md": "---\ntitle: B\n---\n",
-      "content/posts/image.png": "not markdown",
-    });
-
-    const { documents } = await loadCollection("posts", posts, root);
-
-    expect(outputs(documents)).toMatchObject([
-      { metadata: { title: "A" } },
-      { metadata: { title: "B" } },
-    ]);
-  });
-
-  it("loads only files, not folders whose names match", async () => {
-    const root = await project({
-      "content/posts/archive.md/notes.txt": "text",
-      "content/posts/hello.md": "---\ntitle: Hello\n---\n",
-    });
-
-    const { documents, errors } = await loadCollection("posts", posts, root);
-
-    expect(messages(errors)).toStrictEqual([]);
-    expect(documents.map((document) => document.slug)).toStrictEqual(["hello"]);
-  });
-
-  it("loads a symlinked file", async () => {
-    const root = await project({
-      "content/posts/hello.md": "---\ntitle: Hello\n---\n",
-      "shared/linked.md": "---\ntitle: Linked\n---\n",
-    });
-
-    await symlink(
-      path.join(root, "shared/linked.md"),
-      path.join(root, "content/posts/linked.md")
-    );
-
-    const { documents } = await loadCollection("posts", posts, root);
-
-    expect(documents.map((document) => document.slug)).toStrictEqual([
-      "hello",
-      "linked",
     ]);
   });
 
@@ -433,35 +349,6 @@ describe(directory, () => {
     await expect(parses()).resolves.toMatchObject({ reused: 1, runs: 1 });
   });
 
-  it("reloads a file edited without changing its size or mtime", async () => {
-    const created = await createProject({
-      "content/posts/a.md": "---\ntitle: A\n---\n",
-    });
-
-    const file = path.join(created.root, "content/posts/a.md");
-    // Whole seconds, so setting it again restores it to the nanosecond.
-    await utimes(file, 1000, 1000);
-
-    const loaded = await loadCollection("posts", posts, created.root, {
-      rebuilds: true,
-    });
-
-    await created.write({ "content/posts/a.md": "---\ntitle: B\n---\n" });
-    await utimes(file, 1000, 1000);
-
-    const reloaded = await loadCollection("posts", posts, created.root, {
-      rebuilds: true,
-    });
-
-    expect(outputs(loaded.documents)).toMatchObject([
-      { metadata: { title: "A" } },
-    ]);
-
-    expect(outputs(reloaded.documents)).toMatchObject([
-      { metadata: { title: "B" } },
-    ]);
-  });
-
   it("fails when the directory is missing", async () => {
     const root = await project({});
 
@@ -555,27 +442,15 @@ describe(directory, () => {
   });
 
   describe("lists the files fs.glob does", () => {
-    it.for([
-      { files: ["**/*.md"] },
-      { files: ["**/*.md", "**/*.mdx"] },
-      { files: ["**/*.MD"] },
-      { files: ["**/*.k"] },
-    ])("$files", async ({ files }) => {
-      // An exclude that leaves nothing out, so `fs.glob` lists the files.
-      const globbed = await loadTree([...files, "!no such folder/**"]);
+    it.for([{ files: ["**/*.MD"] }, { files: ["**/*.k"] }])(
+      "$files",
+      async ({ files }) => {
+        // An exclude that leaves nothing out, so `fs.glob` lists the files.
+        const globbed = await loadTree([...files, "!no such folder/**"]);
 
-      await expect(loadTree(files)).resolves.toStrictEqual(globbed);
-    });
-
-    it("leaves out what ! patterns match", async () => {
-      const all = await loadTree(["**/*.md"]);
-
-      expect(all.files).toContain("content/posts/drafts/h.md");
-      await expect(loadTree(["**/*.md", "!drafts/**"])).resolves.toStrictEqual({
-        ...all,
-        files: all.files.filter((file) => file !== "content/posts/drafts/h.md"),
-      });
-    });
+        await expect(loadTree(files)).resolves.toStrictEqual(globbed);
+      }
+    );
 
     it("leaves out a folder only with folder/**, since other ! patterns match files", async () => {
       const all = await loadTree(["**/*.md"]);

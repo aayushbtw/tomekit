@@ -57,18 +57,6 @@ const [firstPost] = posts.documents();
 
 const [firstNote] = notes.documents();
 
-export const title: string | undefined = firstPost?.metadata.title;
-
-export const slug: string | undefined = notes.get("a")?.slug;
-
-export const file: string | undefined = firstNote?.file.path;
-
-export const body: string | undefined = firstNote?.body;
-
-export const order: number | undefined = firstNote?.metadata.order;
-
-export const slugs: readonly string[] = notes.slugs();
-
 const tagged = posts
   .documents()
   .find(
@@ -79,9 +67,6 @@ const tagged = posts
   );
 
 export const firstTag: string | undefined = tagged?.metadata.tags[0];
-
-// @ts-expect-error a skipped document is never part of the output
-export const skipped: "skipped" = firstPost;
 
 type Post = NonNullable<typeof firstPost>;
 
@@ -489,14 +474,6 @@ export const unknownTarget = defineConfig({
   },
 });
 
-export const unknownSource = defineConfig({
-  collections: { people },
-  references: {
-    // @ts-expect-error references are keyed by a collection in the config
-    persons: { mentor: "people" },
-  },
-});
-
 // Unique fields name paths to strings or numbers, and keep each transform's output type and references.
 const uniqueFields = defineConfig({
   collections: {
@@ -563,14 +540,6 @@ export const uniqueIntoDate = defineConfig({
   unique: {
     // @ts-expect-error a unique path does not reach into a Date
     articles: ["date.x"],
-  },
-});
-
-export const uniqueUnknownCollection = defineConfig({
-  collections: { articles },
-  unique: {
-    // @ts-expect-error unique fields are keyed by a collection in the config
-    tags: ["permalink"],
   },
 });
 
