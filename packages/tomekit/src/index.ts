@@ -460,11 +460,18 @@ type UniquePaths<TMetadata> = [KeyPath<TMetadata, number | string>] extends [
   ? readonly "this collection has no string or number fields to make unique"[]
   : readonly KeyPath<TMetadata, number | string>[];
 
+// A brand adds a key to an array, and a mapped type turns an array with extra keys into a plain object.
+type UnbrandedKey = keyof unknown[] | `${number}`;
+
 // Replaces the strings in a value, and in its arrays, with `TSlug`.
 type Slugged<TValue, TSlug> = TValue extends string
   ? TSlug
   : TValue extends readonly unknown[]
-    ? { [TKey in keyof TValue]: Slugged<TValue[TKey], TSlug> }
+    ? keyof TValue extends UnbrandedKey
+      ? { [TKey in keyof TValue]: Slugged<TValue[TKey], TSlug> }
+      : TValue extends unknown[]
+        ? Slugged<TValue[number], TSlug>[]
+        : readonly Slugged<TValue[number], TSlug>[]
     : TValue;
 
 type NestedReferences<TReferences, TKey> = {
@@ -480,7 +487,13 @@ type Referenced<TValue, TReferences, TSlugs> = [keyof TReferences] extends [
 ]
   ? TValue
   : TValue extends readonly unknown[]
-    ? { [TKey in keyof TValue]: Referenced<TValue[TKey], TReferences, TSlugs> }
+    ? keyof TValue extends UnbrandedKey
+      ? {
+          [TKey in keyof TValue]: Referenced<TValue[TKey], TReferences, TSlugs>;
+        }
+      : TValue extends unknown[]
+        ? Referenced<TValue[number], TReferences, TSlugs>[]
+        : readonly Referenced<TValue[number], TReferences, TSlugs>[]
     : TValue extends BuiltIn | URL
       ? TValue
       : TValue extends object

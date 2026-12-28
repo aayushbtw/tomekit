@@ -435,7 +435,7 @@ export const videoUrl: string | undefined =
     ? referencedMedia.metadata.url
     : undefined;
 
-const tupleReferences = defineConfig({
+const arrayReferences = defineConfig({
   collections: {
     authors: defineCollection({
       loader: directory("content/authors"),
@@ -445,22 +445,37 @@ const tupleReferences = defineConfig({
       loader: directory("content/talks"),
       schema: z.object({
         credits: z.tuple([z.object({ by: z.string() })]),
+        hosts: z.array(z.string()).brand<"Hosts">(),
+        sections: z.array(z.object({ by: z.string() })).brand<"Sections">(),
         speakers: z.tuple([z.string(), z.string()]),
       }),
     }),
   },
-  references: { talks: { "credits.by": "authors", speakers: "authors" } },
+  references: {
+    talks: {
+      "credits.by": "authors",
+      hosts: "authors",
+      "sections.by": "authors",
+      speakers: "authors",
+    },
+  },
 });
 
 declare const talk: WithReferences<
-  InferDocument<typeof tupleReferences.collections.talks>,
-  NonNullable<typeof tupleReferences.references>["talks"],
+  InferDocument<typeof arrayReferences.collections.talks>,
+  NonNullable<typeof arrayReferences.references>["talks"],
   { authors: "ada" }
 >;
 
 export const speakers: ["ada", "ada"] = talk.metadata.speakers;
 
 export const credited: "ada" = talk.metadata.credits[0].by;
+
+export const brandedHosts: "ada"[] = talk.metadata.hosts;
+
+export const brandedSections: "ada"[] = talk.metadata.sections.map(
+  ({ by }) => by
+);
 
 const people = defineCollection({
   loader: directory("content/people"),
