@@ -25,7 +25,7 @@ import type {
   Source,
   TransformContext,
 } from "./index";
-import { isNumber, isString } from "./kind";
+import { isNumber, isObject, isString } from "./kind";
 import { isLocated, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
@@ -308,13 +308,42 @@ function isLoadResult(value: unknown): value is LoadResult {
   );
 }
 
+/** The types rule these out, but a loader can return untyped data, eg from `fetch`. */
+function malformed(
+  name: string,
+  entry: Entry,
+  index: number
+): ContentError | undefined {
+  if (!isObject(entry)) {
+    return new ContentError(
+      { collection: name },
+      {
+        message: `entries[${index}] must be an object with a \`slug\`, eg \`{ slug: "hello" }\`, got ${String(entry)}`,
+      }
+    );
+  }
+
+  if (entry.file !== undefined && !isObject(entry.file)) {
+    return new ContentError(
+      { collection: name, slug: entry.slug },
+      {
+        message: `file must be an object with a \`path\`, eg \`{ path: "content/hello.md" }\`, got ${String(entry.file)}. Leave \`file\` out for an entry without one`,
+      }
+    );
+  }
+
+  return undefined;
+}
+
 /** Drops slugs the loader no longer returns. Returns whether the cache differs from `before`. */
 function pruneCache(
   cache: EntryCache,
   before: EntryCache,
   entries: readonly Entry[]
 ): boolean {
-  const present = new Set(entries.map((entry) => entry.slug));
+  const present = new Set(
+    entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
+  );
 
   for (const slug of cache.keys()) {
     if (!present.has(slug)) {
@@ -776,7 +805,13 @@ async function loadCollection(
   const stable = hasStableEntries(collection.loader.load);
 
   const results = await Promise.all(
-    loaded.entries.map(async (entry) => {
+    loaded.entries.map(async (entry, index): Promise<EntryResult> => {
+      const error = malformed(name, entry, index);
+
+      if (error !== undefined) {
+        return { errors: [error] };
+      }
+
       const key =
         entry.file === undefined
           ? `slug:${entry.slug}`

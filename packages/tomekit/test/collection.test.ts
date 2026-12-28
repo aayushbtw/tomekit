@@ -229,6 +229,27 @@ describe(loadCollection, () => {
     ]);
   });
 
+  it("names an entry, or its `file`, that is not an object, and still loads the others", async () => {
+    const { documents, errors } = await loadCollection(
+      "posts",
+      posts([
+        // @ts-expect-error a loader can return untyped data, so the check that runs is the one at build time
+        null,
+        // @ts-expect-error a loader can return untyped data, so the check that runs is the one at build time
+        { ...hello, file: null, slug: "cms" },
+        hello,
+      ]),
+      ROOT,
+      { cache: new Map() }
+    );
+
+    expect(documents.map((document) => document.slug)).toStrictEqual(["hello"]);
+    expect(messages(errors)).toStrictEqual([
+      'posts: entries[0] must be an object with a `slug`, eg `{ slug: "hello" }`, got null',
+      'posts.get("cms"): file must be an object with a `path`, eg `{ path: "content/hello.md" }`, got null. Leave `file` out for an entry without one',
+    ]);
+  });
+
   it("fails on a slug that is not a non-empty string", async () => {
     const { errors } = await loadCollection(
       "posts",
