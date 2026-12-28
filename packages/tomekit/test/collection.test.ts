@@ -206,6 +206,29 @@ describe(loadCollection, () => {
     ]);
   });
 
+  it("names the entry of a schema that throws, and still checks the others", async () => {
+    const { documents, errors } = await loadCollection(
+      "links",
+      defineCollection({
+        loader: loader([
+          { metadata: { url: "nope" }, slug: "bad" },
+          { metadata: { url: 3 }, slug: "number" },
+          { metadata: { url: "https://example.com" }, slug: "good" },
+        ]),
+        schema: z.object({
+          url: z.string().transform((url) => new URL(url).href),
+        }),
+      }),
+      ROOT
+    );
+
+    expect(documents.map((document) => document.slug)).toStrictEqual(["good"]);
+    expect(messages(errors)).toStrictEqual([
+      'links.get("bad"): Invalid URL',
+      expect.stringMatching(/^links\.get\("number"\): url: /u),
+    ]);
+  });
+
   it("fails on a slug that is not a non-empty string", async () => {
     const { errors } = await loadCollection(
       "posts",

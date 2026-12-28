@@ -34,6 +34,7 @@ import { serialize } from "./serialize";
 import type { Serialized } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
+import type { ValidateResult } from "./validate";
 import { assertContentValue, isPlainObject, keysOfString } from "./value";
 import type { ContentValue } from "./value";
 
@@ -504,7 +505,13 @@ async function buildEntry(
     async () => await validate(entry, metadata, collection.schema, locate)
   );
 
-  const validated = await validating;
+  let validated: ValidateResult;
+
+  try {
+    validated = await validating;
+  } catch (error) {
+    return failure(subject, error);
+  }
 
   if (validated.issues) {
     return {
