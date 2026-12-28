@@ -382,6 +382,22 @@ describe(loadCollection, () => {
     );
   });
 
+  it("names a missing module by the path the transform passed", async () => {
+    const { errors } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: loader([hello]),
+        schema,
+        transform: () => ({ body: fileModule("/content/missing.mdx") }),
+      }),
+      ROOT
+    );
+
+    expect(errors[0]?.cause).toStrictEqual(
+      new MissingModuleError("/content/missing.mdx")
+    );
+  });
+
   it("fails when a transform returns something other than an object", async () => {
     const text: CollectionConfig = {
       loader: loader([hello]),

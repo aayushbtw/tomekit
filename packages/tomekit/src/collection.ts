@@ -26,6 +26,7 @@ import type {
   TransformContext,
 } from "./index";
 import { isNumber, isObject, isString } from "./kind";
+import { isFileModule, moduleSourceOf } from "./module";
 import { isLocated, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
@@ -448,22 +449,23 @@ async function transformSource(
     };
   }
 
+  assertTransformResult(result);
+
   const { document, moduleImages, moduleText, module } = timed(
     profile,
     "serialize",
-    () => {
-      assertTransformResult(result);
-
-      return buildDocument(source, result, { collection: name, root });
-    }
+    () => buildDocument(source, result, { collection: name, root })
   );
 
+  const moduleSource = isFileModule(result.body)
+    ? moduleSourceOf(result.body)
+    : undefined;
+
   if (
-    module !== undefined &&
-    moduleText === undefined &&
-    !(await isFile(path.join(root, module)))
+    moduleSource?.kind === "file" &&
+    !(await isFile(path.resolve(root, moduleSource.path)))
   ) {
-    throw new MissingModuleError(module);
+    throw new MissingModuleError(moduleSource.path);
   }
 
   const serialized = timed(profile, "serialize", () => serialize(document));
