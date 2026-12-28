@@ -50,7 +50,7 @@ Requires Vite 8, TypeScript 7 and Node 24, or later. Frontmatter is YAML; data f
 
 ## The model
 
-- A **collection** has one `loader` and one `schema`. Its config name is its export name, so it must be a valid identifier other than `default` or `collections`.
+- A **collection** has one `loader` and one `schema`. Its config name is its export name, so it must be a valid identifier other than `default`, `collections` or a global the generated module uses, eg `Map` or `Date`.
 - A **document** has exactly four fields: `slug`, `metadata` (the schema's output), `body` (the text after the frontmatter, or what `transform` returned) and `file` (`{ path }` relative to the root, or `undefined`).
 - `directory()` makes one document per file: Markdown (`.md`, `.markdown`, `.mdx`) with frontmatter as metadata, or YAML/JSON (`.yaml`, `.yml`, `.json`) as metadata whole with an empty body. Any other matched file is an error. The slug is metadata `slug`, or the path without the extension; `slug: (file) => string` changes the second. `files` defaults to `"**/*.md"`; `!` patterns exclude.
 - `file("data/authors.yaml")` loads one YAML/JSON file: a list of entries, each with `slug`, or a map from slug to entry. `{ single: true }` loads the whole file as one entry slugged by its file name.

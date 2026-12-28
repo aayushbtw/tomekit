@@ -38,7 +38,7 @@ A config that can't be used fails `vite build`. The dev server logs it and keeps
 
 - `ConfigLoadError`: importing `tomekit.config.ts` threw, eg on a syntax error
 - `MissingDefaultExportError`: the file doesn't `export default defineConfig(...)`
-- `InvalidConfigError`: the config breaks a rule, eg a collection name that isn't a valid identifier, or a collection without a `loader`
+- `InvalidConfigError`: the config breaks a rule, eg a collection name that isn't a valid identifier, or a collection without a `loader` or a `schema`
 
 Without the `tomekit()` plugin, importing `collections` throws `MissingPluginError`, while importing a collection by name fails first, with the module "does not provide an export named" it. Add the plugin to `vite.config.ts` in both cases, or outside Vite run Node with `--import tomekit/register` (see [Register](/register)).
 
