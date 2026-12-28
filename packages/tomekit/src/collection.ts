@@ -15,7 +15,8 @@ import {
   UnsupportedImageError,
 } from "./errors";
 import type { ContentSubject } from "./errors";
-import { imageOf } from "./image";
+import { imageOf, imageOfHead } from "./image";
+import type { PathedImage } from "./image";
 import type {
   CollectionConfig,
   Entry,
@@ -208,37 +209,24 @@ function isFresh(
   return document.reads.length === 0 || areUnchanged(document.reads, root);
 }
 
-async function statThenRead(
-  handle: FileHandle,
-  encoding: "utf-8" | undefined
-): Promise<[Stats, Uint8Array | string]> {
-  const stats = await handle.stat();
-
-  const contents =
-    encoding === undefined
-      ? await handle.readFile()
-      : await handle.readFile(encoding);
-
-  return [stats, contents];
-}
+/** Opens a file, gives it to `read`, and records it, so the transform reruns when it changes. */
+type FileReader = <TContents>(
+  file: string,
+  read: (handle: FileHandle, size: number) => Promise<TContents>
+) => Promise<TContents>;
 
 function fileReader(
   root: string,
   recorded: Map<string, FileStat>,
   readFiles: Set<string>
-): TransformContext["readFile"] {
+): FileReader {
   function record(relative: string, stats: Stats | undefined) {
     if (!recorded.has(relative)) {
       recorded.set(relative, fileStatOf(relative, stats));
     }
   }
 
-  function readFile(file: string): Promise<Uint8Array>;
-  function readFile(file: string, encoding: "utf-8"): Promise<string>;
-  async function readFile(
-    file: string,
-    encoding?: "utf-8"
-  ): Promise<Uint8Array | string> {
+  return async (file, read) => {
     const absolute = path.resolve(root, file);
     const relative = path.relative(root, absolute);
     readFiles.add(absolute);
@@ -254,21 +242,52 @@ function fileReader(
     }
 
     try {
-      const [stats, contents] = await statThenRead(handle, encoding);
+      const stats = await handle.stat();
+      const contents = await read(handle, stats.size);
       record(relative, stats);
 
       return contents;
     } finally {
       await handle.close();
     }
+  };
+}
+
+function wholeFileReader(readWith: FileReader): TransformContext["readFile"] {
+  function readFile(file: string): Promise<Uint8Array>;
+  function readFile(file: string, encoding: "utf-8"): Promise<string>;
+  async function readFile(
+    file: string,
+    encoding?: "utf-8"
+  ): Promise<Uint8Array | string> {
+    return await readWith<Uint8Array | string>(
+      file,
+      async (handle) =>
+        await (encoding === undefined
+          ? handle.readFile()
+          : handle.readFile(encoding))
+    );
   }
 
   return readFile;
 }
 
-/** `image()` for an entry: reads through `readFile`, so the transform reruns when the image changes. */
+// Past a JPEG's EXIF block, which holds up to 64 KB and comes before its size.
+const HEAD_BYTES = 128 * 1024;
+
+async function readHead(handle: FileHandle): Promise<Buffer> {
+  const { buffer, bytesRead } = await handle.read(
+    Buffer.allocUnsafe(HEAD_BYTES),
+    // An explicit position leaves the handle at the start, so `readFile` still reads the whole file.
+    { position: 0 }
+  );
+
+  return buffer.subarray(0, bytesRead);
+}
+
+/** `image()` for an entry. Reads only the start of a file when that holds the image's size. */
 function imageReader(
-  readFile: TransformContext["readFile"],
+  readWith: FileReader,
   root: string,
   file: FileInfo | undefined
 ): TransformContext["image"] {
@@ -278,17 +297,25 @@ function imageReader(
   async function image(request: string) {
     const absolute = path.resolve(base, request);
     const relative = path.relative(root, absolute).split(path.sep).join("/");
-    let bytes: Uint8Array;
+    let contents: PathedImage | Uint8Array;
 
     try {
-      bytes = await readFile(absolute);
+      contents = await readWith<PathedImage | Uint8Array>(
+        absolute,
+        async (handle, size) =>
+          (size > HEAD_BYTES
+            ? imageOfHead(await readHead(handle), request, relative)
+            : undefined) ?? (await handle.readFile())
+      );
     } catch (error) {
       throw error instanceof MissingFileError
         ? new MissingImageError(request, relative, error.cause)
         : error;
     }
 
-    return imageOf(bytes, request, relative);
+    return contents instanceof Uint8Array
+      ? imageOf(contents, request, relative)
+      : contents;
   }
 
   return image;
@@ -379,7 +406,7 @@ async function transformSource(
 ): Promise<Transformed> {
   profile?.run("transform");
   const recorded = new Map<string, FileStat>();
-  const readFile = fileReader(root, recorded, readFiles);
+  const readWith = fileReader(root, recorded, readFiles);
 
   // Awaited apart from the call, so a profile times only the transform's synchronous part, not other entries' work.
   const pending = timed(profile, "transform", () =>
@@ -387,8 +414,8 @@ async function transformSource(
       ? collection.transform(source, {
           collection: name,
           dev,
-          image: imageReader(readFile, root, source.file),
-          readFile,
+          image: imageReader(readWith, root, source.file),
+          readFile: wholeFileReader(readWith),
           skip,
         })
       : {}
