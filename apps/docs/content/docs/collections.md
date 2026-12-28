@@ -151,7 +151,7 @@ Each entry has a `slug`, and optionally `metadata`, `body` and `file`. `load` re
 - `dev`: whether the Vite dev server is running
 - `watch`: marks files whose changes rerun `load` in dev, `vite build --watch` and `tomekit watch`
 
-Return `issues` for entries that couldn't load and `warnings` for anything else worth saying. The other entries still load. A `load` that throws fails the whole collection.
+Return `issues` for entries that couldn't load and `warnings` for anything else worth saying. The other entries still load. Set an issue's `slug` to the entry's slug, so a [reference](#references) to that entry says it has errors, not that it doesn't exist. An entry that isn't an object, or whose `file` isn't one, eg `null` from an API, is an error on that entry. A `load` that throws fails the whole collection.
 
 ### Reloading in dev
 

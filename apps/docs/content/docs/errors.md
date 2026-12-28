@@ -18,6 +18,8 @@ content/posts/typo.md:2:1: author: no document in collection "authors" has the s
 
 An entry from a loader without a file is named by its collection and slug instead: `pages.get("about"): message`.
 
+An error your schema throws, eg from `new URL()` in a Zod `transform`, is reported on its document too, without a line and column.
+
 - `vite build` fails, listing every broken file.
 - The dev server logs the errors, shows them in the error overlay at the first one's location, and keeps serving everything else. Broken documents are left out until you fix them.
 

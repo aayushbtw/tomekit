@@ -557,5 +557,6 @@ export {
   parse,
   parseEntries,
   type ParseResult,
+  pathSlug,
   type Position,
 };
