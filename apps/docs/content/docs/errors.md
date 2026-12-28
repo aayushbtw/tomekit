@@ -20,8 +20,8 @@ An entry from a loader without a file is named by its collection and slug instea
 
 An error your schema throws, eg from `new URL()` in a Zod `transform`, is reported on its document too, without a line and column.
 
-- `vite build` fails, listing every broken file.
-- The dev server logs the errors, shows them in the error overlay at the first one's location, and keeps serving everything else. Broken documents are left out until you fix them.
+- `vite build` fails, listing every broken file. `vite build --watch` keeps running and builds again when you fix one.
+- The dev server logs the errors, shows them in the error overlay at the first one's location, and keeps serving everything else. Broken documents are left out until you fix them. The page reloads once no errors are left.
 
 ## Warnings
 
@@ -34,7 +34,7 @@ posts: no files in "content/posts" match "**/*.md", but it has 12 other files, s
 
 ## Config errors
 
-A config that can't be used fails `vite build`. The dev server logs it and keeps running, but `tomekit/content` fails to load until you fix the config:
+A config that can't be used fails `vite build`. The dev server logs it and keeps running, but `tomekit/content` fails to load until you fix the config, which reloads the page:
 
 - `ConfigLoadError`: importing `tomekit.config.ts` threw, eg on a syntax error
 - `MissingDefaultExportError`: the file doesn't `export default defineConfig(...)`
