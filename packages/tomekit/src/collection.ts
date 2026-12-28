@@ -147,6 +147,10 @@ function isSlug(value: unknown): value is string {
   return isString(value) && value !== "";
 }
 
+function reportedSlugs(issues: LoadResult["issues"] = []): string[] {
+  return issues.flatMap(({ slug }) => (isSlug(slug) ? [slug] : []));
+}
+
 async function isFile(file: string): Promise<boolean> {
   try {
     const stats = await stat(file);
@@ -868,7 +872,7 @@ async function loadCollection(
   }
 
   return {
-    broken,
+    broken: new Set([...broken, ...reportedSlugs(loaded.issues)]),
     cacheChanged,
     documents,
     errors,

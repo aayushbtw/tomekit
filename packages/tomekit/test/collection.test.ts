@@ -760,4 +760,33 @@ describe(loadCollection, () => {
       ["hidden", undefined],
     ]);
   });
+
+  it("records the slug of an entry the loader reported without returning it", async () => {
+    const { root } = await createProject({
+      "content/authors/ada.md": "---\nname: [Ada\n---\n",
+    });
+
+    const reported = await loadCollection(
+      "authors",
+      defineCollection({
+        loader: loader([], { issues: [{ message: "bad", slug: "ada" }] }),
+        schema,
+      }),
+      ROOT
+    );
+
+    const unparsed = await loadCollection(
+      "authors",
+      defineCollection({
+        loader: directory("content/authors", {
+          slug: (file) => file.replace(".md", "").toUpperCase(),
+        }),
+        schema,
+      }),
+      root
+    );
+
+    expect([...reported.broken]).toStrictEqual(["ada"]);
+    expect([...unparsed.broken]).toStrictEqual(["ADA"]);
+  });
 });

@@ -362,6 +362,17 @@ async function read(
 
     profile?.run("parse");
 
+    if (parsed.entry === undefined) {
+      // The slug the path gives, so a reference to this file can say it has errors.
+      const { entry } = parse({ file, filePath, format, slug, text: "" });
+
+      return {
+        entry: undefined,
+        filePath,
+        issues: parsed.issues.map((issue) => ({ ...issue, slug: entry?.slug })),
+      };
+    }
+
     return { filePath, ...parsed };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
