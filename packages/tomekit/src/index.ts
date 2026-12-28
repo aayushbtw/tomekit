@@ -158,7 +158,7 @@ interface LoadIssue {
   line?: number;
   /** What went wrong, then what to do, eg `title: expected a string. Add a title`. */
   message: string;
-  /** The entry's slug, for an entry without a file. */
+  /** The entry's slug, which names an entry without a `file` and lets a reference to the entry say it has errors. */
   slug?: string;
 }
 
