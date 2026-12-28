@@ -172,7 +172,7 @@ Each collection that uses `withUrl` keeps its own schema's fields, plus `url`.
 
 ## Caching
 
-tomekit keeps each transform's result in `.tomekit/cache`, so the next build, dev server, `tomekit build` or `tomekit/register` run calls `transform` only for entries whose slug, file path, metadata or body changed, or whose transform read a file with `readFile` or an image with `image` that changed.
+tomekit keeps each transform's result in `.tomekit/cache`, so the next build, dev server, `tomekit build` or `tomekit/register` run calls `transform` only for entries whose slug, `file`, metadata or body changed, or whose transform read a file with `readFile` or an image with `image` that changed.
 
 Every result is thrown away when any of these change:
 

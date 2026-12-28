@@ -461,6 +461,26 @@ describe(loadCollection, () => {
     expect(outputs(documents)).toMatchObject([{ metadata: { title: "A2" } }]);
   });
 
+  it("rebuilds an entry when a field its loader adds to `file` changes", async () => {
+    const file = { modified: 1, path: "a.md" };
+    const cache: EntryCache = new Map();
+
+    const dated = defineCollection({
+      loader: { load: () => ({ entries: [{ file: { ...file }, slug: "a" }] }) },
+      schema: z.object({}),
+      transform: ({ file: { modified } }) => ({ metadata: { modified } }),
+    });
+
+    await loadCollection("posts", dated, ROOT, { cache });
+    file.modified = 2;
+
+    const { documents } = await loadCollection("posts", dated, ROOT, { cache });
+
+    expect(outputs(documents)).toMatchObject([
+      { file: { modified: 2 }, metadata: { modified: 2 } },
+    ]);
+  });
+
   it("drops cached entries the loader no longer returns", async () => {
     let entries: Entry[] = [
       { metadata: { title: "A" }, slug: "a" },

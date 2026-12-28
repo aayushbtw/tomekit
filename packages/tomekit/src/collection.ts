@@ -102,12 +102,12 @@ function skip(reason?: string): Skipped {
 }
 
 /** Changes whenever anything the transform or the document could depend on changes. */
-function entryHashOf(entry: Entry, metadata: ContentValue): string {
-  const serialized = serialize({
-    file: entry.file === undefined ? undefined : { path: entry.file.path },
-    metadata,
-    slug: entry.slug,
-  });
+function entryHashOf(
+  entry: Entry,
+  file: ContentValue,
+  metadata: ContentValue
+): string {
+  const serialized = serialize({ file, metadata, slug: entry.slug });
 
   const rest = "json" in serialized ? serialized.json : serialized.source;
   // The body goes in as it is, since escaping it into the JSON costs more than hashing it.
@@ -130,6 +130,13 @@ function metadataOf(entry: Entry): ContentValue {
   assertContentValue(raw);
 
   return raw;
+}
+
+function fileOf(entry: Entry): ContentValue {
+  const file: unknown = entry.file;
+  assertContentValue(file, ["file"]);
+
+  return file;
 }
 
 function messageOf(cause: unknown): string {
@@ -619,9 +626,11 @@ async function loadEntry(
     cached = undefined;
   }
 
+  let fileInfo: ContentValue;
   let metadata: ContentValue;
 
   try {
+    fileInfo = fileOf(entry);
     metadata = timed(profile, "serialize", () => metadataOf(entry));
   } catch (error) {
     return failure(subject, error);
@@ -632,7 +641,7 @@ async function loadEntry(
     cache === undefined
       ? undefined
       : timed(profile, "hash", () =>
-          remembered(entry, entryHashOf(entry, metadata), stable)
+          remembered(entry, entryHashOf(entry, fileInfo, metadata), stable)
         );
 
   if (cached !== undefined && cached.hash === entryHash) {
