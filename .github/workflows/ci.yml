@@ -43,21 +43,30 @@ jobs:
       - run: vp run --filter tomekit build
 
   test:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         node: [24, 26]
-        include:
-          # `directory()` and `FileWatcher` behave differently on macOS, where fs.watch runs on FSEvents.
-          - os: macos-latest
-            node: 24
     steps:
       - uses: actions/checkout@v5
       - uses: voidzero-dev/setup-vp@v1.20.0
         with:
           node-version: ${{ matrix.node }}
+          run-install: |
+            - args: ["--filter", "tomekit", "--filter", "tomekit-workspace"]
+      - run: vp run --filter tomekit test
+
+  # `directory()` and `FileWatcher` behave differently on macOS, where fs.watch runs on FSEvents.
+  # Only on main: a macOS runner can take over 15 minutes to start, which would hold up every PR.
+  test-macos:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: voidzero-dev/setup-vp@v1.20.0
+        with:
+          node-version: 24
           run-install: |
             - args: ["--filter", "tomekit", "--filter", "tomekit-workspace"]
       - run: vp run --filter tomekit test
