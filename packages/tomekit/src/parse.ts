@@ -16,7 +16,8 @@ import type { Entry, FileInfo } from "./index";
 import { isString } from "./kind";
 import { isPlainObject } from "./value";
 
-const FRONTMATTER = /^---\r?\n(?:(?<data>[\s\S]*?)\r?\n)?---(?:\r?\n|$)/u;
+const FRONTMATTER =
+  /^---[ \t]*\r?\n(?:(?<data>[\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/u;
 
 const EXTENSION = /\.[^./]+$/u;
 
