@@ -15,7 +15,15 @@ import { isFileModule } from "./module";
 
 const IDENTIFIER = /^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u;
 
-const PLAIN_PROTOTYPES = new Set<object | null>([Object.prototype, null]);
+const WRITABLE_PROTOTYPES = new Set<object | null>([
+  Date.prototype,
+  Map.prototype,
+  Object.prototype,
+  RegExp.prototype,
+  Set.prototype,
+  URL.prototype,
+  null,
+]);
 
 /** A value tomekit can write into a generated module, as `transform` output or parsed frontmatter. */
 type ContentValue =
@@ -140,6 +148,16 @@ interface Instance {
   readonly constructor?: unknown;
 }
 
+/** Whether an object is directly one of the kinds tomekit writes. A subclass is not, since its own fields would be lost. */
+function isWritable(value: Instance): boolean {
+  const prototype = Reflect.getPrototypeOf(value);
+
+  // Every realm's `Array.prototype` is an array itself, and a subclass's prototype is not.
+  return Array.isArray(value)
+    ? Array.isArray(prototype)
+    : WRITABLE_PROTOTYPES.has(prototype);
+}
+
 function classNameOf({ constructor }: Instance): string {
   return isFunction(constructor) ? constructor.name : "";
 }
@@ -192,6 +210,10 @@ function assertValueAt(
     );
   }
 
+  if (!isWritable(boxed)) {
+    throw new UnserializableInstanceError(classNameOf(boxed), formatPath(path));
+  }
+
   if (isWholeValue(value)) {
     return;
   }
@@ -230,13 +252,6 @@ function assertValueAt(
       // Its only key is a symbol, so without this it would pass as an empty object.
       if (isFileModule(boxed)) {
         throw new MisplacedModuleError(formatPath(path));
-      }
-
-      if (!PLAIN_PROTOTYPES.has(Reflect.getPrototypeOf(boxed))) {
-        throw new UnserializableInstanceError(
-          classNameOf(boxed),
-          formatPath(path)
-        );
       }
 
       for (const [key, entry] of Object.entries(boxed)) {
