@@ -463,11 +463,9 @@ type UniquePaths<TMetadata> = [KeyPath<TMetadata, number | string>] extends [
 // Replaces the strings in a value, and in its arrays, with `TSlug`.
 type Slugged<TValue, TSlug> = TValue extends string
   ? TSlug
-  : TValue extends (infer TItem)[]
-    ? Slugged<TItem, TSlug>[]
-    : TValue extends readonly (infer TItem)[]
-      ? readonly Slugged<TItem, TSlug>[]
-      : TValue;
+  : TValue extends readonly unknown[]
+    ? { [TKey in keyof TValue]: Slugged<TValue[TKey], TSlug> }
+    : TValue;
 
 type NestedReferences<TReferences, TKey> = {
   [
@@ -481,26 +479,24 @@ type Referenced<TValue, TReferences, TSlugs> = [keyof TReferences] extends [
   never,
 ]
   ? TValue
-  : TValue extends (infer TItem)[]
-    ? Referenced<TItem, TReferences, TSlugs>[]
-    : TValue extends readonly (infer TItem)[]
-      ? readonly Referenced<TItem, TReferences, TSlugs>[]
-      : TValue extends BuiltIn | URL
-        ? TValue
-        : TValue extends object
-          ? {
-              [TKey in keyof TValue]: Referenced<
-                TKey extends keyof TReferences
-                  ? Slugged<
-                      TValue[TKey],
-                      TSlugs[TReferences[TKey] & keyof TSlugs]
-                    >
-                  : TValue[TKey],
-                NestedReferences<TReferences, TKey>,
-                TSlugs
-              >;
-            }
-          : TValue;
+  : TValue extends readonly unknown[]
+    ? { [TKey in keyof TValue]: Referenced<TValue[TKey], TReferences, TSlugs> }
+    : TValue extends BuiltIn | URL
+      ? TValue
+      : TValue extends object
+        ? {
+            [TKey in keyof TValue]: Referenced<
+              TKey extends keyof TReferences
+                ? Slugged<
+                    TValue[TKey],
+                    TSlugs[TReferences[TKey] & keyof TSlugs]
+                  >
+                : TValue[TKey],
+              NestedReferences<TReferences, TKey>,
+              TSlugs
+            >;
+          }
+        : TValue;
 
 /**
  * Types a document's referenced metadata fields as the slugs of the

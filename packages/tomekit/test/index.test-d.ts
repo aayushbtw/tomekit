@@ -435,6 +435,33 @@ export const videoUrl: string | undefined =
     ? referencedMedia.metadata.url
     : undefined;
 
+const tupleReferences = defineConfig({
+  collections: {
+    authors: defineCollection({
+      loader: directory("content/authors"),
+      schema: z.object({}),
+    }),
+    talks: defineCollection({
+      loader: directory("content/talks"),
+      schema: z.object({
+        credits: z.tuple([z.object({ by: z.string() })]),
+        speakers: z.tuple([z.string(), z.string()]),
+      }),
+    }),
+  },
+  references: { talks: { "credits.by": "authors", speakers: "authors" } },
+});
+
+declare const talk: WithReferences<
+  InferDocument<typeof tupleReferences.collections.talks>,
+  NonNullable<typeof tupleReferences.references>["talks"],
+  { authors: "ada" }
+>;
+
+export const speakers: ["ada", "ada"] = talk.metadata.speakers;
+
+export const credited: "ada" = talk.metadata.credits[0].by;
+
 const people = defineCollection({
   loader: directory("content/people"),
   schema: z.object({
