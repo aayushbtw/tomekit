@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { cpus } from "node:os";
 import path from "node:path";
@@ -8,8 +9,8 @@ import { breakdown, median, ms, spread } from "./breakdown.ts";
 import type { ScenarioRun } from "./breakdown.ts";
 import { fixture, SCENARIOS } from "./fixtures.ts";
 import type { Scenario } from "./fixtures.ts";
-import { machine, RESULTS } from "./results.ts";
-import { isResult } from "./tools.ts";
+import { machine, readRun, RESULTS } from "./results.ts";
+import { isResult, reviveTimeout } from "./tools.ts";
 import type { Mode, Result } from "./tools.ts";
 
 // oxlint-disable-next-line typescript/strict-void-return -- `promisify` types its callback as returning void; `execFile` also returns its child process.
@@ -34,7 +35,10 @@ async function sample(
     }
   );
 
-  const result: unknown = JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+  const result: unknown = JSON.parse(
+    stdout.trim().split("\n").at(-1) ?? "",
+    reviveTimeout
+  );
 
   if (!isResult(result)) {
     throw new TypeError(`tomekit ${mode} printed no result:\n${stdout}`);
@@ -70,6 +74,16 @@ async function commit(): Promise<string> {
 
 const [size = "1000", ...names] = process.argv.slice(2);
 
+const unknown = names.filter(
+  (name) => !SCENARIOS.some((scenario) => scenario === name)
+);
+
+if (unknown.length > 0) {
+  throw new TypeError(
+    `unknown scenario ${unknown.join(", ")}. Use ${SCENARIOS.join(", ")}`
+  );
+}
+
 const scenarios = SCENARIOS.filter(
   (scenario) => names.length === 0 || names.includes(scenario)
 );
@@ -101,11 +115,13 @@ const sha = await commit();
 
 const file = path.join(RESULTS, machine(cpus()), `${sha}-${size}.json`);
 
+const saved = existsSync(file) ? await readRun(file) : undefined;
+
 await mkdir(path.dirname(file), { recursive: true });
 
 await writeFile(
   file,
-  `${JSON.stringify({ commit: sha, node: process.version, scenarios: scenarioRuns, size: Number(size) }, null, 2)}\n`
+  `${JSON.stringify({ commit: sha, node: process.version, scenarios: { ...saved?.scenarios, ...scenarioRuns }, size: Number(size) }, null, 2)}\n`
 );
 
 console.log(`Saved ${path.relative(process.cwd(), file)}`);

@@ -6,6 +6,11 @@ import { machine, readRun, RESULTS } from "./results.ts";
 
 function delta(before: number, after: number): string {
   const change = after - before;
+
+  if (!Number.isFinite(change)) {
+    return "n/a";
+  }
+
   const sign = change > 0 ? "+" : "";
 
   const percent =
@@ -43,6 +48,10 @@ for (const [scenario, run] of Object.entries(after.scenarios)) {
       [was?.warm, warm],
       [was?.dev, dev],
     ].map(([previousValues = [], values = []]) => {
+      if (previousValues.length === 0 || values.length === 0) {
+        return "n/a | n/a";
+      }
+
       const earlier = median(previousValues);
       const now = median(values);
 
