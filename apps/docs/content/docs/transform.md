@@ -29,7 +29,7 @@ export default defineConfig({
 ```
 
 - Put derived values inside `metadata`. `slug` and `file` can't change, and any other top-level field is an error. In `defineCollection` it's a type error; in a transform written inline in `defineConfig`, it only fails the build, so prefer `defineCollection` for a transform that returns new fields.
-- Return data only: plain objects, arrays, strings, numbers, booleans, `null`, `Date`, `Map`, `Set`, `URL` and `RegExp`. A function or a class instance fails the build, naming its key path. TypeScript doesn't check this, since Markdown ASTs are too deeply recursive to type.
+- Return data only: plain objects, arrays, strings, numbers, booleans, `null`, `Date`, `Map`, `Set`, `URL` and `RegExp`. A function or a class instance fails the build, naming its key path. So does an instance of a class that extends one of these, eg `TZDate`, since its extra fields would be lost. TypeScript doesn't check this, since Markdown ASTs are too deeply recursive to type.
 - `body` can also be a file your bundler compiles, eg an MDX file. See [MDX](/mdx).
 - `transform` can be `async`.
 - Results are cached, so `transform` reruns only for entries that changed. See [Caching](#caching).
