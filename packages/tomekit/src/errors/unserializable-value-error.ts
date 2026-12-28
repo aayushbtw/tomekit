@@ -8,7 +8,7 @@ class UnserializableValueError extends TransformError {
   constructor(what: string, at: string) {
     const where = at === "" ? "" : ` at ${at}`;
     super(
-      `cannot write ${what}${where} into content. Return plain data, strings, numbers, Dates, Maps, Sets, URLs or RegExps from transform.`
+      `cannot write ${what}${where} into content. Use plain data: strings, numbers, Dates, Maps, Sets, URLs or RegExps.`
     );
   }
 }
