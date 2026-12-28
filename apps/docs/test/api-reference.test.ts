@@ -72,6 +72,16 @@ describe(apiReference, () => {
     );
   });
 
+  it("documents an export that the build re-exports from another file", async () => {
+    await writePackage({
+      "dist/index.d.mts": 'export { Options } from "./options-a1b2.mjs";\n',
+      "dist/options-a1b2.d.mts": optionsBuild("   * A value."),
+      "src/index.ts": `${optionsSource}\nexport { type Options };\n`,
+    });
+
+    expect(pageBody("api-tomekit/interfaces/Options")).toContain("A value.");
+  });
+
   it("throws when an export has no declaration in the source", async () => {
     await writePackage({
       "dist/index.d.mts": optionsBuild("   * A value."),

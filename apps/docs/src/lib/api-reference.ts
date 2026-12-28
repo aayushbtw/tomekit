@@ -591,7 +591,7 @@ function sourceDeclaration(
 
   if (resolved === undefined || node === undefined) {
     throw new Error(
-      `${entryPoint.title} exports ${name}, but its declaration can't be found from ${entry}. If tomekit's build is up to date, teach resolveExport() how ${name} is exported.`
+      `${entryPoint.title} exports ${name}, but its declaration can't be found from ${entry}. Rebuild tomekit if its build is old: vp run tomekit#build. Otherwise teach resolveExport() how ${name} is exported.`
     );
   }
 
@@ -828,7 +828,9 @@ function indexPage(entryPoint: EntryPoint, items: readonly Item[]) {
 function collectItems(entryPoint: EntryPoint, packageRoot: string): Item[] {
   const file = path.join(packageRoot, "dist", entryPoint.file);
 
-  return [...loadModule(file).exported.keys()].flatMap((name) => {
+  const { exported, reexports } = loadModule(file);
+
+  return [...exported.keys(), ...reexports.keys()].flatMap((name) => {
     const resolved = resolveExport(file, name);
     const first = resolved?.nodes[0];
 
