@@ -188,6 +188,7 @@ posts: {
 
 - The schema's output becomes the document's `metadata`, with its types, so `date` above is a `Date` and `tags` is never missing.
 - It must produce an object. A file without frontmatter is validated as `{}`.
+- Frontmatter sits between two `---` lines, the first at the top of the file. Spaces and tabs after either `---` are ignored.
 - Frontmatter, and a YAML or JSON file `directory()` loads, must be keys and values. A list or a single value is an error.
 - An issue points at the key's line and column: `content/posts/hello.md:3:1: title:` and then the validator's message. A missing key points at its deepest parent that exists.
 - `directory()` and `file()` read `slug` before the schema runs. It stays in `metadata` only if the schema keeps it.
