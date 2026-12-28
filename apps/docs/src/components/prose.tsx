@@ -4,6 +4,7 @@ import type {
   MarkdownComponents,
   MarkdownProps,
 } from "@tanstack/markdown/react";
+import { Link } from "@tanstack/react-router";
 import { createContext, use, useRef } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 
@@ -12,6 +13,7 @@ import { CopyButton } from "#/components/copy-button";
 import { FileIcon } from "#/components/file-icon";
 import { Install } from "#/components/install";
 import { highlightCode } from "#/lib/highlight";
+import { isPageLink } from "#/lib/links";
 import {
   borderWidths,
   colors,
@@ -237,6 +239,9 @@ const styles = stylex.create({
   },
 });
 
+// Otherwise a link to a parent page is marked as the current page.
+const exactLink = { exact: true, includeHash: true };
+
 // Inline `code` and the `code` inside a `pre` are the same element; only the inline one gets a box.
 const InPre = createContext(false);
 
@@ -313,12 +318,27 @@ function Table(props: ComponentPropsWithoutRef<"table">) {
   );
 }
 
-const components: MarkdownComponents = {
-  a: ({ children, ...props }) => (
+function Anchor({ children, ...props }: ComponentPropsWithoutRef<"a">) {
+  const { href } = props;
+
+  return href !== undefined && isPageLink(href) ? (
+    <Link
+      {...props}
+      activeOptions={exactLink}
+      to={href}
+      {...stylex.props(styles.a)}
+    >
+      {children}
+    </Link>
+  ) : (
     <a {...props} {...stylex.props(styles.a)}>
       {children}
     </a>
-  ),
+  );
+}
+
+const components: MarkdownComponents = {
+  a: Anchor,
   blockquote: (props) => (
     <blockquote {...props} {...stylex.props(styles.blockquote)} />
   ),
