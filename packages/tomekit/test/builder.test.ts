@@ -1,8 +1,15 @@
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import {
+  open as openFile,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { ContentBuilder } from "../src/builder";
 import { ConfigLoadError } from "../src/errors";
@@ -99,6 +106,8 @@ globalThis.tomekitStarted = true;
 await globalThis.tomekitGate;
 throw new Error("typo in config");
 `;
+
+const slowConfig = `globalThis.tomekitStarted = true;\nawait globalThis.tomekitGate;\n${config}`;
 
 const countedConfig = `globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;\n${config}`;
 
@@ -597,12 +606,8 @@ export default defineConfig({
 
     const stale = builder.load();
 
-    await vi.waitFor(
-      () => {
-        expect(globalThis.tomekitLoads).toBe(1);
-      },
-      { timeout: 5000 }
-    );
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
     changed("data/pages.json");
     release();
 
@@ -622,12 +627,8 @@ export default defineConfig({
 
     const failing = builder.load();
 
-    await vi.waitFor(
-      () => {
-        expect(globalThis.tomekitStarted).toBe(true);
-      },
-      { timeout: 5000 }
-    );
+    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
+
     await project.write({ "tomekit.config.ts": countedConfig });
     changed("tomekit.config.ts");
     const replacing = await builder.load();
@@ -751,9 +752,8 @@ export default defineConfig({
 
     const first = builder.load();
 
-    await vi.waitFor(() => {
-      expect(globalThis.tomekitLoads).toBe(1);
-    });
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
     changed("data/pages.json");
     release();
 
@@ -762,6 +762,59 @@ export default defineConfig({
         expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
       ],
     });
+  });
+
+  it("warns about an unmapped tsconfig when the config changes while it first imports", async () => {
+    const release = gate();
+
+    const { builder, changed } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": slowConfig,
+      "tsconfig.json": "{}",
+    });
+
+    const first = builder.load();
+
+    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
+
+    changed("tomekit.config.ts");
+    release();
+
+    await expect(first).resolves.toMatchObject({
+      warnings: [
+        expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
+      ],
+    });
+  });
+
+  it("warns about an unmapped tsconfig when a change lands while the first build reads it", async () => {
+    const release = gate();
+
+    const { builder, changed, project } = await createBuilder({
+      "tomekit.config.ts": gated,
+    });
+
+    const tsconfig = path.join(project.root, "tsconfig.json");
+    const first = builder.load();
+
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
+    // Opening a named pipe to write waits for its reader, which then waits for the text.
+    execFileSync("mkfifo", [tsconfig]);
+    release();
+    const pipe = await openFile(tsconfig, "w");
+    await rm(tsconfig);
+    await writeFile(tsconfig, "{}");
+    changed("data/pages.json");
+    await pipe.writeFile("{}");
+    await pipe.close();
+
+    await expect(first).resolves.toMatchObject({
+      warnings: [
+        expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
+      ],
+    });
+    expect(globalThis.tomekitLoads).toBe(2);
   });
 });
 
@@ -809,7 +862,6 @@ describe("generated modules", () => {
 
     expect(errors).toStrictEqual([]);
     expect(code).not.toContain("Hello body");
-    expect(modules).toHaveProperty("importModule");
     expect(isImportModule(modules)).toBe(true);
     await expect(
       isImportModule(modules) ? modules.importModule(String(post)) : undefined

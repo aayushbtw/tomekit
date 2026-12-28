@@ -463,6 +463,7 @@ class ContentBuilder {
     snapshot: SnapshotStart | undefined
   ): Promise<Build> {
     const { configPath, dev, rebuilds, root } = this.#options;
+    const version = this.#version;
     this.#config ??= this.#importConfig();
     const imported = this.#config;
     let config: Config;
@@ -485,7 +486,6 @@ class ContentBuilder {
 
     const key = await this.#currentKey();
     profile?.lap("config");
-    const version = this.#version;
 
     const loaded = await Promise.all(
       Object.entries(config.collections).map(async ([name, collection]) => {
@@ -641,6 +641,11 @@ class ContentBuilder {
     const tsconfigWarning = current
       ? await this.#firstTsconfigWarning()
       : undefined;
+
+    // A build made stale during the writes or the read is dropped with its warnings.
+    if (this.#version === version) {
+      this.#checkedTsconfig = true;
+    }
 
     if (tsconfigWarning !== undefined) {
       warnings.push(tsconfigWarning);
@@ -926,7 +931,6 @@ class ContentBuilder {
       return undefined;
     }
 
-    this.#checkedTsconfig = true;
     const { root } = this.#options;
     let source: string;
 
