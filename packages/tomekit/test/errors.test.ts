@@ -137,7 +137,7 @@ describe("errors", () => {
 
   it("says what content can hold, without naming where it came from", () => {
     expect(new UnserializableValueError("a function", "a").message).toBe(
-      "cannot write a function at a into content. Use plain data: strings, numbers, Dates, Maps, Sets, URLs or RegExps."
+      "cannot write a function at a into content. Use plain objects, arrays, strings, numbers, booleans, null, Dates, Maps, Sets, URLs or RegExps, not subclasses of them."
     );
   });
 });
