@@ -136,6 +136,14 @@ function isWholeValue(value: unknown): value is Date | RegExp | URL {
   );
 }
 
+interface Instance {
+  readonly constructor?: unknown;
+}
+
+function classNameOf({ constructor }: Instance): string {
+  return isFunction(constructor) ? constructor.name : "";
+}
+
 /**
  * Checks that a value can be written into content, and throws an
  * `UnserializableValueError` naming the key path of the first one that cannot.
@@ -226,7 +234,7 @@ function assertValueAt(
 
       if (!PLAIN_PROTOTYPES.has(Reflect.getPrototypeOf(boxed))) {
         throw new UnserializableInstanceError(
-          boxed.constructor.name,
+          classNameOf(boxed),
           formatPath(path)
         );
       }
