@@ -5,7 +5,7 @@ section: Guide
 order: 2
 ---
 
-A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`, so it must be a valid JavaScript name that isn't reserved, eg not `default`, and not `collections`.
+A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`, so it must be a valid JavaScript name that isn't reserved, eg not `default`, and not `collections`. It also can't be a global the generated module uses: `Date`, `Infinity`, `JSON`, `Map`, `NaN`, `Object`, `RegExp`, `Set`, `URL` or `undefined`.
 
 A document is one validated entry. Every document in every collection has the same four fields, and only their types differ:
 
@@ -119,7 +119,7 @@ site: {
 
 ### Your own loader
 
-A loader is an object with a `load` function that returns `entries`. Use it for content that isn't in files tomekit reads, eg an API or a CMS.
+A loader is an object with a `load` function that returns `entries`, or an instance of a class with a `load` method. Use it for content that isn't in files tomekit reads, eg an API or a CMS.
 
 ```ts title="tomekit.config.ts"
 export default defineConfig({
