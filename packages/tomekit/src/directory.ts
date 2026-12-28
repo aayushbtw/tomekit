@@ -235,23 +235,28 @@ async function globbed(
     return prefix + name;
   }
 
-  const matches: Match[] = [];
+  const matches = new Map<string, Match>();
 
-  for await (const match of glob(include, {
-    cwd: absolute,
-    exclude: (entry) =>
-      entry.isDirectory() &&
-      folders.some((folder) => path.matchesGlob(relative(entry), folder)),
-    withFileTypes: true,
-  })) {
-    const file = relative(match);
+  // One `glob` per pattern: given several at once, Node drops some matches depending on their order.
+  await Promise.all(
+    include.map(async (pattern) => {
+      for await (const match of glob(pattern, {
+        cwd: absolute,
+        exclude: (entry) =>
+          entry.isDirectory() &&
+          folders.some((folder) => path.matchesGlob(relative(entry), folder)),
+        withFileTypes: true,
+      })) {
+        const file = relative(match);
 
-    if (!exclude.some((pattern) => path.matchesGlob(file, pattern))) {
-      matches.push({ file, match });
-    }
-  }
+        if (!exclude.some((excluded) => path.matchesGlob(file, excluded))) {
+          matches.set(file, { file, match });
+        }
+      }
+    })
+  );
 
-  return matches;
+  return [...matches.values()];
 }
 
 async function filesIn(

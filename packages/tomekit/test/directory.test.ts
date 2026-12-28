@@ -190,6 +190,32 @@ describe(directory, () => {
     ]);
   });
 
+  it("loads a file once when any of its patterns matches, whatever their order", async () => {
+    const root = await project({
+      "content/posts/x.md/a.md": "---\ntitle: A\n---\n",
+      "content/posts/x.md/y.md/b.md": "---\ntitle: B\n---\n",
+    });
+
+    const overlapping = defineCollection({
+      ...posts,
+      loader: directory("content/posts", {
+        files: ["*.md/*.md/**", "**/*.md/**"],
+      }),
+    });
+
+    const { documents, errors } = await loadCollection(
+      "posts",
+      overlapping,
+      root
+    );
+
+    expect(messages(errors)).toStrictEqual([]);
+    expect(documents.map((document) => document.slug)).toStrictEqual([
+      "x.md/a",
+      "x.md/y.md/b",
+    ]);
+  });
+
   it("matches several patterns, and ! patterns leave files out wherever they are in the list", async () => {
     const mixed = defineCollection({
       ...posts,
