@@ -68,6 +68,7 @@ interface Module {
   exported: Map<string, string>;
   file: string;
   imports: Map<string, Import>;
+  reexports: Map<string, Import>;
 }
 
 interface Resolved {
@@ -98,9 +99,9 @@ interface Item {
   entryPoint: EntryPoint;
   kind: KindInfo;
   name: string;
-  /** The tomekit package folder, where `src/` is read for "Defined in" links. */
   packageRoot: string;
   resolved: Resolved;
+  source: SourceDeclaration;
 }
 
 interface MemberGroup {
@@ -110,11 +111,9 @@ interface MemberGroup {
   nodes: Member[];
 }
 
-/** Where a declaration lives in `packages/tomekit/src`, for "Defined in" links. */
 interface SourceDeclaration {
-  file: string;
   node: Statement;
-  source: Module;
+  parsed: Module;
 }
 
 const entryPoints: readonly EntryPoint[] = [
@@ -233,10 +232,17 @@ function collect(parsed: Module, statement: Statement) {
 
   if (statement.type === "ExportNamedDeclaration") {
     for (const specifier of statement.specifiers) {
-      parsed.exported.set(
-        exportName(specifier.exported),
-        exportName(specifier.local)
-      );
+      const exported = exportName(specifier.exported);
+      const local = exportName(specifier.local);
+
+      if (statement.source) {
+        parsed.reexports.set(exported, {
+          name: local,
+          source: statement.source.value,
+        });
+      } else {
+        parsed.exported.set(exported, local);
+      }
     }
 
     return;
@@ -277,6 +283,7 @@ function loadModule(file: string) {
     exported: new Map(),
     file,
     imports: new Map(),
+    reexports: new Map(),
   };
 
   for (const statement of program.body) {
@@ -288,31 +295,39 @@ function loadModule(file: string) {
   return parsed;
 }
 
+function importedFile(from: string, source: string) {
+  const target = path.join(path.dirname(from), source);
+
+  return (
+    [`${target}.ts`, path.join(target, "index.ts")].find((file) =>
+      existsSync(file)
+    ) ?? target.replace(/\.mjs$/u, ".d.mts")
+  );
+}
+
 function resolveExport(file: string, name: string): Resolved | undefined {
   const parsed = loadModule(file);
   const local = parsed.exported.get(name);
 
-  if (local === undefined) {
-    return undefined;
-  }
-
-  const nodes = parsed.declarations.get(local);
+  const nodes =
+    local === undefined ? undefined : parsed.declarations.get(local);
 
   if (nodes) {
     return { nodes, parsed };
   }
 
-  const imported = parsed.imports.get(local);
+  const imported =
+    local === undefined
+      ? parsed.reexports.get(name)
+      : parsed.imports.get(local);
 
-  // Only follow the build's own chunks; types from other packages (eg `vite`) aren't ours to document.
+  // Only follow the package's own modules; types from other packages (eg `vite`) aren't ours to document.
   if (imported === undefined || !imported.source.startsWith(".")) {
     return undefined;
   }
 
-  const source = imported.source.replace(/\.mjs$/u, ".d.mts");
-
   return resolveExport(
-    path.join(path.dirname(parsed.file), source),
+    importedFile(parsed.file, imported.source),
     imported.name
   );
 }
@@ -391,7 +406,10 @@ function markdown(node: DocNode): string {
   }
 
   if (node instanceof DocFencedCode) {
-    return `\n\n\`\`\`${node.language}\n${node.code}\`\`\`\n\n`;
+    // A glob's `**/` would end the TSDoc comment, so the source writes `**\/`.
+    const code = node.code.replaceAll(String.raw`**\/`, "**/");
+
+    return `\n\n\`\`\`${node.language}\n${code}\`\`\`\n\n`;
   }
 
   const children = node.getChildNodes().map(markdown).join("");
@@ -526,6 +544,14 @@ function codeBlock(code: string) {
   return `\`\`\`ts\n${code}\n\`\`\``;
 }
 
+function defaultMarkdown(value: string) {
+  const { errors } = parseSync("default.ts", `(${value})`);
+
+  const isExpression = errors.length === 0;
+
+  return isExpression ? inlineCode(value) : value;
+}
+
 function docParts(doc: Doc | undefined) {
   if (doc === undefined) {
     return [];
@@ -534,7 +560,9 @@ function docParts(doc: Doc | undefined) {
   return [
     doc.summary,
     doc.remarks ?? "",
-    doc.defaultValue === undefined ? "" : `Default: \`${doc.defaultValue}\``,
+    doc.defaultValue === undefined
+      ? ""
+      : `Default: ${defaultMarkdown(doc.defaultValue)}`,
     ...doc.examples,
   ];
 }
@@ -543,42 +571,31 @@ function lineOf(parsed: Module, start: number) {
   return parsed.code.slice(0, start).split("\n").length;
 }
 
-function definedIn(declaration: SourceDeclaration, start: number) {
-  const line = lineOf(declaration.source, start);
-  const label = declaration.file.replace(/^src\//u, "");
+function definedIn({ packageRoot, source }: Item, start: number) {
+  const line = lineOf(source.parsed, start);
+  const file = path.relative(packageRoot, source.parsed.file);
+  const label = file.replace(/^src\//u, "");
 
-  return `Defined in: [${label}:${line}](${repository}/${declaration.file}#L${line})`;
+  return `Defined in: [${label}:${line}](${repository}/${file}#L${line})`;
 }
 
-function sourceDeclaration({ nodes, parsed }: Resolved, packageRoot: string) {
-  const [first] = nodes;
+function sourceDeclaration(
+  entryPoint: EntryPoint,
+  name: string,
+  packageRoot: string
+): SourceDeclaration {
+  const entry = path.join("src", entryPoint.file.replace(/\.d\.mts$/u, ".ts"));
 
-  if (first === undefined) {
-    return undefined;
+  const resolved = resolveExport(path.join(packageRoot, entry), name);
+  const node = resolved?.nodes[0];
+
+  if (resolved === undefined || node === undefined) {
+    throw new Error(
+      `${entryPoint.title} exports ${name}, but its declaration can't be found from ${entry}. If tomekit's build is up to date, teach resolveExport() how ${name} is exported.`
+    );
   }
 
-  // The build keeps `//#region src/<file>.d.ts` markers around each source file's declarations.
-  const region = parsed.comments.findLast(
-    (comment) =>
-      comment.type === "Line" &&
-      comment.start < first.start &&
-      comment.value.startsWith("#region ")
-  );
-
-  const name = declaredName(first);
-
-  if (region === undefined || name === undefined) {
-    return undefined;
-  }
-
-  const file = region.value
-    .slice("#region ".length)
-    .replace(/\.d\.ts$/u, ".ts");
-
-  const source = loadModule(path.join(packageRoot, file));
-  const node = source.declarations.get(name)?.[0];
-
-  return node === undefined ? undefined : { file, node, source };
+  return { node, parsed: resolved.parsed };
 }
 
 function memberBody(node: Statement): readonly Member[] {
@@ -666,20 +683,13 @@ function memberGroups(node: Statement) {
   return groups;
 }
 
-function memberSection(
-  item: Item,
-  declaration: SourceDeclaration | undefined,
-  group: MemberGroup
-) {
+function memberSection(item: Item, group: MemberGroup) {
   const { parsed } = item.resolved;
   const parts = [`### ${group.heading}`];
 
-  const sourceMembers =
-    declaration === undefined
-      ? []
-      : memberBody(declaration.node).filter(
-          (member) => memberName(member) === group.name
-        );
+  const sourceMembers = memberBody(item.source.node).filter(
+    (member) => memberName(member) === group.name
+  );
 
   for (const [index, node] of group.nodes.entries()) {
     const sourceMember = sourceMembers[index];
@@ -687,9 +697,7 @@ function memberSection(
 
     parts.push(
       codeBlock(withoutComments(parsed, node)),
-      declaration === undefined || sourceMember === undefined
-        ? ""
-        : definedIn(declaration, sourceMember.start),
+      sourceMember === undefined ? "" : definedIn(item, sourceMember.start),
       ...docParts(comment === undefined ? undefined : parseDoc(comment))
     );
   }
@@ -697,18 +705,13 @@ function memberSection(
   return parts.filter((part) => part !== "").join("\n\n");
 }
 
-function memberSections(
-  item: Item,
-  declaration: SourceDeclaration | undefined
-) {
+function memberSections(item: Item) {
   const [first] = item.resolved.nodes;
   const groups = first === undefined ? [] : memberGroups(first);
 
   return memberCategories.flatMap((category) => {
     const sections = groups.flatMap((group) =>
-      group.category === category
-        ? [memberSection(item, declaration, group)]
-        : []
+      group.category === category ? [memberSection(item, group)] : []
     );
 
     return sections.length === 0
@@ -779,7 +782,6 @@ function url(item: Item) {
 function itemPage(item: Item) {
   const { doc, kind, resolved } = item;
   const [first] = resolved.nodes;
-  const declaration = sourceDeclaration(resolved, item.packageRoot);
 
   // Like the reference docs: classes and interfaces show each member's signature instead of one block.
   const signature =
@@ -793,9 +795,7 @@ function itemPage(item: Item) {
 
   const parts = [
     signature,
-    declaration === undefined
-      ? ""
-      : definedIn(declaration, declaration.node.start),
+    definedIn(item, item.source.node.start),
     doc?.summary ?? "",
     doc?.remarks ?? "",
     ...(first === undefined ? [] : extendsSection(first)),
@@ -805,7 +805,7 @@ function itemPage(item: Item) {
     ...(doc === undefined || doc.examples.length === 0
       ? []
       : ["## Example", ...doc.examples]),
-    ...memberSections(item, declaration),
+    ...memberSections(item),
   ];
 
   return `${parts.filter((part) => part !== "").join("\n\n")}\n`;
@@ -843,9 +843,13 @@ function collectItems(entryPoint: EntryPoint, packageRoot: string): Item[] {
     const comment = docComment(resolved.parsed, first.start);
     const doc = comment === undefined ? undefined : parseDoc(comment);
 
-    return doc?.internal === true
-      ? []
-      : [{ doc, entryPoint, kind, name, packageRoot, resolved }];
+    if (doc?.internal === true) {
+      return [];
+    }
+
+    const source = sourceDeclaration(entryPoint, name, packageRoot);
+
+    return [{ doc, entryPoint, kind, name, packageRoot, resolved, source }];
   });
 }
 
