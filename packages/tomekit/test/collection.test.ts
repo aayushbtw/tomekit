@@ -1,3 +1,4 @@
+import { truncate } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -20,7 +21,7 @@ import type { CollectionConfig, Entry, Loader, LoadResult } from "../src/index";
 import { fileModule } from "../src/module";
 import { LOCATE } from "../src/parse";
 import type { LocatedEntry } from "../src/parse";
-import { createProject, jpeg, png } from "./project";
+import { createProject, jpeg, png, pngWithPixels } from "./project";
 
 const ROOT = "/project";
 
@@ -734,6 +735,40 @@ describe(loadCollection, () => {
     expect([...readFiles].toSorted()).toStrictEqual([
       path.join(root, "content/posts/cover.png"),
       path.join(root, "logo.jpg"),
+    ]);
+  });
+
+  it("reads only the start of an image, unless its size depends on more", async () => {
+    const { root } = await createProject({
+      "huge.jpg": jpeg(8000, 6000),
+      "late-exif.png": pngWithPixels(1200, 630, {
+        sideways: true,
+        textBytes: 200_000,
+      }),
+    });
+
+    // More than Node.js can read into memory at once.
+    await truncate(path.join(root, "huge.jpg"), 3 * 1024 ** 3);
+
+    const { documents, errors } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: loader([
+          { metadata: { cover: "huge.jpg" }, slug: "huge" },
+          { metadata: { cover: "late-exif.png" }, slug: "late-exif" },
+        ]),
+        schema: z.object({ cover: z.string() }),
+        transform: async ({ metadata }, { image }) => ({
+          metadata: { cover: await image(metadata.cover) },
+        }),
+      }),
+      root
+    );
+
+    expect(messages(errors)).toStrictEqual([]);
+    expect(outputs(documents)).toMatchObject([
+      { metadata: { cover: { height: 6000, width: 8000 } } },
+      { metadata: { cover: { height: 1200, width: 630 } } },
     ]);
   });
 
