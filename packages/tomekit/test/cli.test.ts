@@ -26,6 +26,60 @@ export default defineConfig({
 });
 `;
 
+const dotted = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+const schema = z.strictObject({ title: z.string() });
+const custom = directory("data/a/.custom");
+
+export default defineConfig({
+  collections: {
+    custom: {
+      loader: {
+        load: async (context) => {
+          context.watch("data/**/.custom/*.md");
+          return await custom.load({ ...context, watch() {} });
+        },
+      },
+      schema,
+    },
+    posts: {
+      loader: directory("content", {
+        files: [
+          "**/.notes/*.md",
+          "**/.*.md",
+          "{.drafts,x}/*.md",
+          "**/[.]class/*.md",
+          "@(.old|x)/*.md",
+        ],
+      }),
+      schema,
+    },
+  },
+});
+`;
+
+const watchingDots = `
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    data: {
+      loader: {
+        load: ({ watch }) => {
+          watch("data/**/*.md");
+          for (let index = 0; index < 5; index += 1) watch(\`data/**/.n\${index}/*.md\`);
+          return { entries: [] };
+        },
+      },
+      schema: z.object({}),
+    },
+  },
+});
+`;
+
 const reading = `
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
@@ -462,6 +516,53 @@ describe("tomekit watch", () => {
         return content.slugs();
       })
       .toStrictEqual(["hello", "later"]);
+  });
+
+  it("rebuilds after an edit to a dot file or folder that a pattern names", async () => {
+    const files = [
+      "content/a/.notes/n.md",
+      "content/a/.b.md",
+      "content/.drafts/n.md",
+      "content/a/.class/n.md",
+      "content/.old/n.md",
+      "data/a/.custom/n.md",
+    ];
+
+    const project = await setup({
+      ...Object.fromEntries(files.map((file) => [file, HELLO])),
+      "tomekit.config.ts": dotted,
+    });
+
+    await startWatch(project.root);
+    // Events from creating the project can still arrive, and rebuild.
+    await sleep(300);
+
+    for (const file of files) {
+      // oxlint-disable-next-line no-await-in-loop -- One at a time, so no other edit causes the rebuild.
+      await expect
+        .poll(async () => {
+          await project.write({ [file]: `---\ntitle: Edited ${file}\n---\n` });
+
+          return await builtCode(project.root);
+        })
+        .toContain(`"Edited ${file}"`);
+    }
+  });
+
+  it("opens a folder's watcher at most twice, however many patterns name a dot folder in it", async () => {
+    const project = await setup({
+      "data/a.md": "",
+      "tomekit.config.ts": watchingDots,
+    });
+
+    vi.mocked(watch).mockClear();
+    await startWatch(project.root);
+
+    const folder = path.join(project.root, "data");
+
+    expect(
+      vi.mocked(watch).mock.calls.filter(([file]) => file === folder)
+    ).toHaveLength(2);
   });
 
   it(
