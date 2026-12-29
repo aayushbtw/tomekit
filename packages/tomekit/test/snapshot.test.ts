@@ -397,18 +397,19 @@ describe("the snapshot in .tomekit", () => {
     await expect(build(root)).resolves.toMatchObject({ code: rebuilt.code });
   });
 
-  it("rebuilds after editing a file an absolute pattern loads", async () => {
+  it("rebuilds after adding a file an absolute pattern loads", async () => {
     const { root, write } = await createSnapshotProject({
+      "shared/nested/a.txt": "a",
       "shared/note.md": "---\ntitle: Old\n---\n",
     });
 
     await write({
-      "tomekit.config.ts": matching(path.join(root, "shared/*.md")),
+      "tomekit.config.ts": matching(path.join(root, "shared/**/*.md")),
     });
     await wait(50);
     await build(root);
 
-    await write({ "shared/note.md": "---\ntitle: New\n---\n" });
+    await write({ "shared/nested/later.md": "---\ntitle: New\n---\n" });
     const rebuilt = await build(root);
 
     expect(rebuilt.imported).toBe(true);

@@ -1015,7 +1015,7 @@ async function generatedModules(root: string) {
   const entries = await readdir(path.join(root, ".tomekit", "modules"), {
     recursive: true,
     withFileTypes: true,
-  }).catch(() => []);
+  });
 
   return entries
     .filter((entry) => entry.isFile())

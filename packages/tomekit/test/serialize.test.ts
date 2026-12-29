@@ -76,9 +76,8 @@ describe(serialize, () => {
   });
 
   it("keeps a __proto__ key as a key", async () => {
-    const value: unknown = JSON.parse('{"__proto__":{"polluted":true}}');
-
-    assertContentValue(value);
+    // The Date keeps it off the `JSON.parse` path, which needs no guard.
+    const value = { ["__proto__"]: { polluted: true }, at: new Date(0) };
 
     await expect(evaluate(sourceOf(serialize(value)))).resolves.toStrictEqual(
       value
