@@ -1,4 +1,5 @@
 import { watch } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,6 +22,67 @@ export default defineConfig({
     posts: {
       loader: directory("content/posts"),
       schema: z.strictObject({ title: z.string() }),
+    },
+  },
+});
+`;
+
+/** A pattern that names a dot file or folder, and a file it loads. Each has its own folder, since one is enough for a folder's dot names to be watched. */
+const DOT_PATTERNS = [
+  ["**/.notes/*.md", "a/.notes/n.md"],
+  ["**/.*.md", "a/.b.md"],
+  ["{.drafts,x}/*.md", ".drafts/n.md"],
+  ["[.]class/*.md", ".class/n.md"],
+  ["@(.old|x)/*.md", ".old/n.md"],
+  ["{,x}.prefix/*.md", ".prefix/n.md"],
+  ["{x,[.]nested}/*.md", ".nested/n.md"],
+] as const;
+
+const dotted = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+const schema = z.strictObject({ title: z.string() });
+const custom = directory("data/a/.custom");
+
+const collections = Object.fromEntries(
+  ${JSON.stringify(DOT_PATTERNS)}.map(([files], index) => [
+    "posts" + index,
+    { loader: directory("content/" + index, { files }), schema },
+  ])
+);
+
+export default defineConfig({
+  collections: {
+    ...collections,
+    custom: {
+      loader: {
+        load: async (context) => {
+          context.watch("data/**/.custom/*.md");
+          return await custom.load({ ...context, watch() {} });
+        },
+      },
+      schema,
+    },
+  },
+});
+`;
+
+const watchingDots = `
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    data: {
+      loader: {
+        load: ({ watch }) => {
+          watch("data/**/*.md");
+          for (let index = 0; index < 5; index += 1) watch(\`data/**/.n\${index}/*.md\`);
+          return { entries: [] };
+        },
+      },
+      schema: z.object({}),
     },
   },
 });
@@ -462,6 +524,56 @@ describe("tomekit watch", () => {
         return content.slugs();
       })
       .toStrictEqual(["hello", "later"]);
+  });
+
+  it("rebuilds after an edit to a dot file or folder that a pattern names", async () => {
+    const files = [
+      ...DOT_PATTERNS.map(([, file], index) => `content/${index}/${file}`),
+      "data/a/.custom/n.md",
+    ];
+
+    const project = await setup({
+      ...Object.fromEntries(files.map((file) => [file, HELLO])),
+      "tomekit.config.ts": dotted,
+    });
+
+    await startWatch(project.root);
+    // Events from creating the project can still arrive, and rebuild.
+    await sleep(300);
+
+    for (const file of files) {
+      // oxlint-disable-next-line no-await-in-loop -- One at a time, so no other edit causes the rebuild.
+      await expect
+        .poll(async () => {
+          await project.write({ [file]: `---\ntitle: Edited ${file}\n---\n` });
+
+          return await builtCode(project.root);
+        })
+        .toContain(`"Edited ${file}"`);
+    }
+  });
+
+  it("opens a folder's watcher at most twice, however many patterns name a dot folder in it", async () => {
+    const project = await setup({
+      "data/a.md": "",
+      "tomekit.config.ts": watchingDots,
+    });
+
+    vi.mocked(watch).mockClear();
+    await startWatch(project.root);
+
+    const folder = path.join(project.root, "data");
+
+    // On Linux, Node calls `watch` itself for each folder, without `recursive`.
+    const opened = vi
+      .mocked<(folder: string, options: { recursive?: boolean }) => FSWatcher>(
+        watch
+      )
+      .mock.calls.filter(
+        ([file, options]) => file === folder && options.recursive === true
+      );
+
+    expect(opened).toHaveLength(2);
   });
 
   it(

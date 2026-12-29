@@ -15,18 +15,17 @@ const MAX_RECHECKS = 3;
 
 const DOT_SEGMENT = /(?:^|[\\/])\./u;
 
-/** Whether `name`, relative to `folder`, is in a dot folder, which `glob` never loads from, or in a folder a `folder/**` pattern leaves out. */
+/** Whether `name`, relative to the target, has a dot name when no pattern can name one, or is in a folder a `folder/**` pattern leaves out. */
 function ignored(
-  folder: string,
-  name: string,
-  patterns: readonly string[]
+  { dotNames, ignore, path: folder }: WatchTarget,
+  name: string
 ): boolean {
   const file = path.join(folder, name);
 
   // Only `folder/**` leaves out a folder. Other patterns match files, which the builder filters. A folder never matches its own `folder/**`, so that is checked without the `/**`.
   return (
-    DOT_SEGMENT.test(name) ||
-    patterns.some(
+    (!dotNames && DOT_SEGMENT.test(name)) ||
+    ignore.some(
       (pattern) =>
         pattern.endsWith("/**") &&
         (path.matchesGlob(file, pattern) ||
@@ -67,9 +66,10 @@ interface Watch {
   recursive: boolean;
 }
 
-function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
+function watchOf(watched: WatchTarget): [string, Watch] {
+  const { dotNames, ignore, path: target } = watched;
   const found = nearestExisting(target);
-  const patterns = JSON.stringify(ignore);
+  const patterns = JSON.stringify([dotNames, ignore]);
 
   if (found.path !== target) {
     return [
@@ -80,7 +80,7 @@ function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
           const file = path.join(found.path, name);
 
           return contains(target, file)
-            ? ignored(target, path.relative(target, file), ignore)
+            ? ignored(watched, path.relative(target, file))
             : !contains(file, target);
         },
         recursive: true,
@@ -101,7 +101,7 @@ function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
     `folder:${target}:${identityOf(target)}:${patterns}`,
     {
       folder: target,
-      ignore: (name) => ignored(target, name, ignore),
+      ignore: (name) => ignored(watched, name),
       recursive: true,
     },
   ];
