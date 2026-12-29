@@ -274,4 +274,21 @@ describe(parseEntries, () => {
 
     expect(entry?.[LOCATE](["x"])).toStrictEqual({ column, line });
   });
+
+  it.each([
+    ["in block YAML", 'ada: { x: 1 }\n"":\n  x: 1\n', 2, 1],
+    ["in a flow map", "{ ada: { x: 1 }, '': { x: 1 } }\n", 1, 18],
+    ["whose entry has a slug", '"": { slug: ada }\n', 1, 1],
+  ])("reports an empty key %s at its line", (_, text, line, column) => {
+    const { issues } = parseEntries({ filePath: "data/authors.yaml", text });
+
+    expect(issues).toStrictEqual([
+      {
+        column,
+        line,
+        message:
+          "a map's keys are its slugs, so a key can't be empty. Name this one, eg \"hello-world\"",
+      },
+    ]);
+  });
 });

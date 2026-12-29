@@ -596,7 +596,12 @@ function parseEntries({
     }
   } else if (isPlainObject(value)) {
     for (const [slug, item] of Object.entries(value)) {
-      if (!isPlainObject(item)) {
+      if (!isSlug(slug)) {
+        report(
+          locator.locate([slug]),
+          "a map's keys are its slugs, so a key can't be empty. Name this one, eg \"hello-world\""
+        );
+      } else if (!isPlainObject(item)) {
         report(
           locator.locate([slug]),
           notKeys("an entry", Array.isArray(item))
