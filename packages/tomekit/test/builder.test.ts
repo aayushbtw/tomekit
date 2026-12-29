@@ -486,7 +486,7 @@ const schema = z.object({ title: z.string() });
 
 export default defineConfig({
   collections: {
-    posts: { loader: directory("!posts", { files: ["**/*.md", "!drafts/**"] }), schema },
+    posts: { loader: directory("./!posts", { files: ["**/*.md", "!drafts/**"] }), schema },
     site: { loader: file("!data/site.yaml"), schema },
   },
 });

@@ -49,7 +49,7 @@ const CLASS_ESCAPES = new Map([
 /** A glob that matches only `literal`. Not `\\`, which `matchesGlob` reads as `/`. */
 function escapeGlob(literal: string): string {
   return literal.replaceAll(
-    /^!|[*?[({]/gu,
+    /[!*?[({]/gu,
     (character) => CLASS_ESCAPES.get(character) ?? `[${character}]`
   );
 }
