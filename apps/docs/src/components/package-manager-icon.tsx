@@ -21,12 +21,7 @@ const styles = stylex.create({
 
 function BunIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 80 70"
-      {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
-    >
+    <svg aria-hidden="true" viewBox="0 0 80 70" {...stylex.props(styles.icon)}>
       <path d="M71.09 20.74c-.16-.17-.33-.34-.5-.5s-.33-.34-.5-.5-.33-.34-.5-.5-.33-.34-.5-.5-.33-.34-.5-.5-.33-.34-.5-.5-.33-.34-.5-.5A26.46 26.46 0 0 1 75.5 35.7c0 16.57-16.82 30.05-37.5 30.05-11.58 0-21.94-4.23-28.83-10.86l.5.5.5.5.5.5.5.5.5.5.5.5.5.5C19.55 65.3 30.14 69.75 42 69.75c20.68 0 37.5-13.48 37.5-30 0-7.06-3.04-13.75-8.41-19.01Z" />
       <path
         d="M73 35.7c0 15.21-15.67 27.54-35 27.54S3 50.91 3 35.7C3 26.27 9 17.94 18.22 13S33.18 3 38 3s8.94 4.13 19.78 10C67 17.94 73 26.27 73 35.7Z"
@@ -77,7 +72,6 @@ function NpmIcon() {
       aria-hidden="true"
       viewBox="0 0 2500 2500"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <path d="M0 0h2500v2500H0z" fill="#c00" />
       <path
@@ -94,7 +88,6 @@ function PnpmIcon() {
       aria-hidden="true"
       viewBox="77.59 45 160 160"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <path d="M237.6 95L187.6 95L187.6 45L237.6 45L237.6 95Z" fill="#f9ad00" />
       <path
@@ -135,7 +128,6 @@ function YarnIcon() {
       aria-hidden="true"
       viewBox="0 0 518 518"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <path
         d="M259 0c143 0 259 116 259 259S402 518 259 518 0 402 0 259 116 0 259 0z"
