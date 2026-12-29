@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { CpuInfo } from "node:os";
+import { cpus } from "node:os";
 import path from "node:path";
 
 import type { ScenarioRun } from "./breakdown.ts";
@@ -17,8 +17,8 @@ interface SavedRun {
 }
 
 /** A folder name for this machine, eg `apple-m2-pro-x12`. */
-function machine(cpus: readonly CpuInfo[]): string {
-  return `${cpus[0]?.model ?? "unknown"} x${cpus.length}`
+function machine(): string {
+  return `${cpus()[0]?.model ?? "unknown"} x${cpus().length}`
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-|-$/gu, "");

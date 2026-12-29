@@ -54,6 +54,10 @@ export function add(a: number, b: number): number {
 `;
 }
 
+function slugAt(index: number): string {
+  return `post-${String(index).padStart(5, "0")}`;
+}
+
 /** A project folder with `size` posts, the templates for `scenario` and every tool's entry. */
 async function fixture(size: number, scenario: Scenario): Promise<string> {
   // Its own folder, since its files have another extension.
@@ -75,7 +79,7 @@ async function fixture(size: number, scenario: Scenario): Promise<string> {
   await Promise.all(
     Array.from({ length: outdated }, async (_, index) => {
       await writeFile(
-        path.join(posts, `post-${String(index).padStart(5, "0")}.${extension}`),
+        path.join(posts, `${slugAt(index)}.${extension}`),
         post(index)
       );
     })
@@ -87,4 +91,4 @@ async function fixture(size: number, scenario: Scenario): Promise<string> {
   return root;
 }
 
-export { fixture, type Scenario, SCENARIOS };
+export { fixture, type Scenario, SCENARIOS, slugAt };

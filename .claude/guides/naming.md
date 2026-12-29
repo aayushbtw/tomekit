@@ -56,6 +56,4 @@ A part of a document is read from `DocumentOf`, eg `DocumentOf<"posts">["metadat
 ## Rules
 
 - Reading members are methods and return plain arrays, so `.filter` and `.map` work.
-- A list is named after what it holds: `slugs()`, `names()`, `documents()`.
 - A field that refers to something holds its key: `context.collection` is a name.
-- Don't add a second way to reach the same result. Compose from the members above.

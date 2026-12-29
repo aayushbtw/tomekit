@@ -1,4 +1,3 @@
-import { cpus } from "node:os";
 import path from "node:path";
 
 import { breakdown, median, ms } from "./breakdown.ts";
@@ -29,7 +28,7 @@ if (from === undefined || to === undefined) {
   throw new TypeError("usage: compare.ts <commit> <commit> [size]");
 }
 
-const folder = path.join(RESULTS, machine(cpus()));
+const folder = path.join(RESULTS, machine());
 
 const before = await readRun(path.join(folder, `${from}-${size}.json`));
 

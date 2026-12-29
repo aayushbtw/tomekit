@@ -4,9 +4,7 @@ What a project using tomekit can do, and how to prove each one works. Read this 
 
 ## Baseline
 
-- `vpr build` in the repo root, then `node $S doctor` passes.
 - A fresh `node $S scratch tanstack-start`. Its `content/posts` has `hello-world.md`, `known-slugs.md` and `typed-frontmatter.md`. Its schema requires `title`, `description` and `publishedAt`.
-- `S=.claude/skills/verify-tomekit/control.ts`, run from the repo root.
 
 ## Features
 
