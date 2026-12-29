@@ -153,6 +153,50 @@ function createCollections<TDocument>(
   };
 }
 
+/** What holds a Date, or something that does. */
+interface DateParent {
+  [key: string]: DateParent;
+}
+
+/** Where some documents hold a Date: the keys down to its parent, its own key, then those documents' indexes and times, `null` for an invalid Date. */
+type DatesAt = readonly [
+  parents: readonly string[],
+  key: string,
+  found: readonly [
+    indexes: readonly number[],
+    times: readonly (number | null)[],
+  ],
+];
+
+/**
+ * Puts the Dates JSON can't hold back into `documents`, for the generated
+ * `tomekit/content` module. Uses only the globals a collection can't be named
+ * after.
+ *
+ * @internal
+ */
+function restoreDates(
+  documents: readonly DateParent[],
+  dates: readonly DatesAt[]
+): readonly DateParent[] {
+  for (const [parents, key, [indexes, times]] of dates) {
+    for (const [position, index] of indexes.entries()) {
+      let parent = documents[index];
+
+      for (const name of parents) {
+        parent = parent?.[name];
+      }
+
+      if (parent !== undefined) {
+        // `null` alone would give 1970, not an invalid Date.
+        Object.assign(parent, { [key]: new Date(times[position] ?? "") });
+      }
+    }
+  }
+
+  return documents;
+}
+
 export {
   type Collection,
   type Collections,
@@ -160,4 +204,5 @@ export {
   createCollections,
   type LookupKey,
   type Prettify,
+  restoreDates,
 };

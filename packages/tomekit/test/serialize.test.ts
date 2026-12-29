@@ -1,19 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { contentModule } from "../src/generate";
 import { imageOf } from "../src/image";
 import {
   importNameOf,
   listSource,
   serialize,
+  serializeDocument,
   sourceOf,
 } from "../src/serialize";
 import { assertContentValue } from "../src/value";
 import type { ContentValue } from "../src/value";
 import { png } from "./project";
 
-async function evaluate(code: string): Promise<ContentValue> {
+/** The default export of a module with this text. */
+async function load(text: string): Promise<ContentValue> {
   const module: unknown = await import(
-    `data:text/javascript,export default ${encodeURIComponent(code)}`
+    `data:text/javascript,${encodeURIComponent(text)}`
   );
 
   const exported: unknown = Object.getOwnPropertyDescriptor(
@@ -24,6 +27,10 @@ async function evaluate(code: string): Promise<ContentValue> {
   assertContentValue(exported);
 
   return exported;
+}
+
+async function evaluate(code: string): Promise<ContentValue> {
+  return await load(`export default ${code}`);
 }
 
 describe(serialize, () => {
@@ -129,5 +136,64 @@ describe(serialize, () => {
       images: ["content/cover.png"],
       source: `[{["format"]:"png",["height"]:1,["src"]:${importNameOf("content/cover.png")},["width"]:2},{["format"]:"png",["height"]:1,["src"]:${importNameOf("content/cover.png")},["width"]:2},{["format"]:"png",["height"]:1,["src"]:"/cover.png",["width"]:2}]`,
     });
+  });
+});
+
+/** The documents a generated `tomekit/content` module serves, given these. */
+async function served(documents: readonly ContentValue[]) {
+  const code = contentModule([
+    { name: "posts", serialized: documents.map(serializeDocument) },
+  ]);
+
+  return {
+    code,
+    documents: await load(`${code}export default posts.documents();`),
+  };
+}
+
+describe(serializeDocument, () => {
+  it("gives back every date where it was, beside values that look like one", async () => {
+    const at = new Date("2026-03-27T00:00:00Z");
+
+    const documents = [
+      {
+        metadata: {
+          at,
+          again: at,
+          events: [{ at: new Date(-1) }, [new Date(8.64e15)]],
+          invalid: new Date(Number.NaN),
+          iso: "2026-03-27T00:00:00.000Z",
+          none: null,
+          time: at.getTime(),
+        },
+        slug: "a",
+      },
+      { metadata: { at: at.getTime() }, slug: "b" },
+      { metadata: Object.fromEntries([["__proto__", at]]), slug: "c" },
+      {
+        metadata: { map: new Map([[at, [at]]]), set: new Set([at]) },
+        slug: "d",
+      },
+      { metadata: { at }, slug: "e" },
+    ];
+
+    const result = await served(documents);
+
+    expect(result.documents).toStrictEqual(documents);
+    expect(JSON.stringify(result.documents)).toBe(JSON.stringify(documents));
+  });
+
+  it("parses a collection's documents once, however many hold a date", async () => {
+    const documents = Array.from({ length: 50 }, (_, index) => ({
+      metadata: { at: new Date(index) },
+      slug: `post-${index}`,
+    }));
+
+    const result = await served(documents);
+
+    expect(result.documents).toStrictEqual(documents);
+    // One for the documents, one for where their dates are.
+    expect(result.code.match(/JSON\.parse\(/gu)).toHaveLength(2);
+    expect(result.code.match(/new Date\(/gu)).toHaveLength(1);
   });
 });
