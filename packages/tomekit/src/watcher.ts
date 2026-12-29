@@ -98,7 +98,7 @@ function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
   }
 
   return [
-    `folder:${target}:${patterns}`,
+    `folder:${target}:${identityOf(target)}:${patterns}`,
     {
       folder: target,
       ignore: (name) => ignored(target, name, ignore),
@@ -211,6 +211,7 @@ class FileWatcher {
     }
 
     const opened = performance.now();
+    const afterFirstBuild = this.#started;
 
     try {
       this.#watchers.set(
@@ -223,7 +224,7 @@ class FileWatcher {
             const file = name === null ? folder : path.join(folder, name);
 
             // macOS also reports what happened just before a watcher opened, eg a loader making the folder it watches.
-            if (this.#started && performance.now() - opened < START_MS) {
+            if (afterFirstBuild && performance.now() - opened < START_MS) {
               this.#unseen.add(file);
 
               return;

@@ -1,4 +1,5 @@
 import { rmSync, watch } from "node:fs";
+import type { FSWatcher, WatchListener } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -9,6 +10,13 @@ import { FileWatcher, ignored } from "../src/watcher";
 import { createProject } from "./project";
 
 vi.mock(import("node:fs"), { spy: true });
+
+/** The overload `FileWatcher` calls. `vi.mocked` takes the last one, which has no options. */
+type WatchWithOptions = (
+  folder: string,
+  options: { recursive?: boolean },
+  listener: WatchListener<string>
+) => FSWatcher;
 
 // Tests write more than once: on macOS, a write made while a watcher starts or stops is never reported.
 
@@ -97,6 +105,60 @@ describe("FileWatcher after its first build", () => {
     await sleep(300);
 
     expect(reported).toStrictEqual([]);
+  });
+});
+
+describe("FileWatcher as its first build ends", () => {
+  it("reports a change, though its watchers just opened", async () => {
+    const project = await createProject({ "content/a.md": "" });
+    const content = path.join(project.root, "content");
+    const reported: string[] = [];
+
+    const watcher = new FileWatcher((files) => {
+      reported.push(...files);
+    });
+
+    onTestFinished(() => {
+      watcher.close();
+    });
+
+    watcher.watch([{ ignore: [], path: content }]);
+    vi.mocked<WatchWithOptions>(watch).mock.lastCall?.[2]("change", "b.md");
+
+    await expect.poll(() => reported).toContain(path.join(content, "b.md"));
+  });
+});
+
+describe("FileWatcher on a folder that is deleted and made again during a build", () => {
+  it("still reports its files", async () => {
+    const project = await createProject({ "content/a.md": "" });
+    const content = path.join(project.root, "content");
+    const target = { ignore: [], path: content };
+    const reported: string[] = [];
+
+    const watcher = new FileWatcher((files) => {
+      reported.push(...files);
+    });
+
+    onTestFinished(() => {
+      watcher.close();
+    });
+
+    watcher.watch([target]);
+    await rm(content, { recursive: true });
+    watcher.watch([target], { loading: true });
+    await project.write({ "content/a.md": "" });
+    watcher.watch([target]);
+    await sleep(300);
+    reported.length = 0;
+
+    await expect
+      .poll(async () => {
+        await project.write({ "content/a.md": "changed" });
+
+        return reported;
+      })
+      .toContain(path.join(content, "a.md"));
   });
 });
 
