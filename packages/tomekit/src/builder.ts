@@ -698,7 +698,7 @@ class ContentBuilder {
     }
 
     const tsconfigWarning = current
-      ? await this.#firstTsconfigWarning()
+      ? await this.#firstTsconfigWarning(version)
       : undefined;
 
     if (tsconfigWarning !== undefined) {
@@ -965,23 +965,30 @@ class ContentBuilder {
   }
 
   /** A warning when the root tsconfig does not map `tomekit/content` to the generated types. */
-  async #firstTsconfigWarning(): Promise<string | undefined> {
+  async #firstTsconfigWarning(version: number): Promise<string | undefined> {
     if (this.#checkedTsconfig) {
       return undefined;
     }
 
-    this.#checkedTsconfig = true;
     const { root } = this.#options;
-    let source: string;
+    let source: string | undefined;
 
     try {
       source = await readFile(path.join(root, "tsconfig.json"), "utf-8");
     } catch {
+      source = undefined;
+    }
+
+    // A build made stale by now is dropped with its warnings, so the next one checks again.
+    if (this.#version !== version) {
       return undefined;
     }
 
+    this.#checkedTsconfig = true;
+
     // Paths can live in an extended or referenced tsconfig, which this does not follow.
     if (
+      source === undefined ||
       source.includes(`"${MODULE_ID}`) ||
       source.includes('"extends"') ||
       source.includes('"references"')

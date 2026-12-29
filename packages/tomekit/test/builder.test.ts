@@ -1,4 +1,11 @@
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import {
+  open as openFile,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -830,6 +837,40 @@ export default defineConfig({
       ],
     });
   });
+
+  it("warns about an unmapped tsconfig when a change lands while the first build reads it", async () => {
+    const release = gate();
+
+    const { builder, changed, project } = await createBuilder({
+      "tomekit.config.ts": gated,
+    });
+
+    const tsconfig = path.join(project.root, "tsconfig.json");
+    const first = builder.load();
+
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
+    // Opening a named pipe to write waits for its reader, which then waits for the text.
+    execFileSync("mkfifo", [tsconfig]);
+    release();
+    const pipe = await openFile(tsconfig, "w");
+    await rm(tsconfig);
+    await writeFile(tsconfig, "{}");
+    changed("data/pages.json");
+    await pipe.writeFile("{}");
+    await pipe.close();
+
+    await expect(first).resolves.toMatchObject({
+      warnings: [
+        expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
+      ],
+    });
+    expect(globalThis.tomekitLoads).toBe(2);
+
+    changed("data/pages.json");
+
+    await expect(builder.load()).resolves.toMatchObject({ warnings: [] });
+  }, 15_000);
 });
 
 function isImportModule(
