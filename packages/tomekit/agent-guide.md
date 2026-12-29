@@ -50,10 +50,10 @@ Requires Vite 8, TypeScript 7 and Node 24, or later. Frontmatter is YAML; data f
 
 ## The model
 
-- A **collection** has one `loader` and one `schema`. Its config name is its export name, so it must be a valid identifier other than `default` or `collections`.
-- A **document** has exactly four fields: `slug`, `metadata` (the schema's output), `body` (the text after the frontmatter, or what `transform` returned) and `file` (`{ path }` relative to the root, or `undefined`).
-- `directory()` makes one document per file: Markdown (`.md`, `.markdown`, `.mdx`) with frontmatter as metadata, or YAML/JSON (`.yaml`, `.yml`, `.json`) as metadata whole with an empty body. Any other matched file is an error. The slug is metadata `slug`, or the path without the extension; `slug: (file) => string` changes the second. `files` defaults to `"**/*.md"`; `!` patterns exclude.
-- `file("data/authors.yaml")` loads one YAML/JSON file: a list of entries, each with `slug`, or a map from slug to entry. `{ single: true }` loads the whole file as one entry slugged by its file name.
+- A **collection** has one `loader` and one `schema`. Its config name is its export name. It uses ASCII letters, digits and `_`, and starts with a letter. It can't be `collections`, a word JavaScript reserves, eg `default`, or a global the generated module uses, eg `Map` or `Date`.
+- A **document** has exactly four fields: `slug`, `metadata` (the schema's output, or what `transform` returned), `body` (the text after the frontmatter, or what `transform` returned) and `file` (`{ path }` relative to the root, or `undefined`).
+- `directory()` makes one document per file: Markdown (`.md`, `.markdown`, `.mdx` or no extension) with frontmatter as metadata, or YAML/JSON (`.yaml`, `.yml`, `.json`) as metadata whole with an empty body. Any other matched file is an error. The slug is metadata `slug`, or the path without the extension; `slug: (file) => string` changes the second. `files` defaults to `"**/*.md"`; `!` patterns exclude.
+- `file("data/authors.yaml")` loads one YAML/JSON file: a list of entries, each with `slug`, or a map from slug to entry. `{ single: true }` loads the whole file as one entry. Its slug is the file's `slug` key, or the file name without the extension.
 
 ## Reading
 
@@ -82,7 +82,7 @@ if (posts.has(params.slug)) posts.get(params.slug); // has narrows to a slug
 - **`transform` returns only `metadata` and/or `body`**; what it leaves out stays. Put derived values, eg `url` or `headings`, inside `metadata`.
 - **`transform` returns data only**: plain objects, arrays, strings, numbers, booleans, `null`, `Date`, `Map`, `Set`, `URL`, `RegExp`. Functions and class instances fail the build.
 - **Frontmatter images go through `image()`**: `transform: async ({ metadata }, { image }) => ({ metadata: { ...metadata, cover: await image(metadata.cover) } })` for `cover: ./cover.jpg`, a path relative to the document's file. It returns `ImageInfo`, `{ src, width, height, format }`, with `src` the URL to render; a missing or unreadable image fails the build. For an optional field, call it only when set. It doesn't resize, convert or make placeholders: use the app's image tool, eg `vite-imagetools`.
-- **`transform` must be pure.** Results are cached per entry in `.tomekit/cache`. Fetch anything else, eg an API or git dates, in a loader and pass it in as metadata.
+- **`transform` must be pure.** Results are cached per entry in `.tomekit/cache`. Read another file, eg a snippet, with the context's `readFile(path, "utf-8")`, where `path` is relative to the root, so editing that file reruns the transform. Fetch anything else, eg an API or git dates, in a loader and pass it in as metadata.
 - **No side effects in the config.** When nothing changed, `vite build`, `tomekit build` and `tomekit/register` reuse `.tomekit` without importing it.
 - **Drafts: `skip()`**, not a filter at read time. Skipped documents are gone from `documents()`, `slugs()` and the types.
 - **Links between collections go in `references`**, so a wrong slug fails the build and following one needs no `undefined` check.
@@ -126,7 +126,7 @@ A transform shared by several collections is a generic function: `function withU
 
 ## Your own loader
 
-For content that isn't in files `directory()` or `file()` reads, eg an API. `watch` takes globs relative to the root that rerun `load` in dev.
+For content that isn't in files `directory()` or `file()` reads, eg an API. `watch` takes globs relative to the root that rerun `load` in dev, `vite build --watch` and `tomekit watch`.
 
 ```ts
 authors: {
@@ -150,7 +150,7 @@ tomekit reads the frontmatter; Vite compiles the file. Never compile or evaluate
 ```ts
 // vite.config.ts
 plugins: [
-  { enforce: "pre", ...mdx({ remarkPlugins: [remarkFrontmatter] }) }, // @mdx-js/rollup, remark-frontmatter
+  cached({ enforce: "pre", ...mdx({ remarkPlugins: [remarkFrontmatter] }) }), // @mdx-js/rollup, remark-frontmatter
   tomekit(),
   viteReact({ include: /\.(mdx|js|jsx|ts|tsx)$/ }),
 ],
@@ -175,6 +175,7 @@ function Body({ body }: { body: Module<MDXModule> }) {
 }
 ```
 
+- `cached` comes from `tomekit/vite` and is optional. It keeps compiled files between builds.
 - MDX from a loader with no file, eg a CMS: `body: textModule<MDXModule>(body, "mdx")`. tomekit writes it to `.tomekit/modules`; render it the same way.
 - Long or many Markdown bodies: `body: valueModule(html)`, so only the pages that render a body load it. The body is `Module<{ default: T }>`: `const { default: html } = await importModule(post.body)`.
 
@@ -191,8 +192,8 @@ A feed or sitemap doesn't need this: serve it from a route in the app.
 ## Checking your work
 
 - `vite build` or `tomekit build` fails on broken content, listing every problem as `file:line:column: message`. Fix the file or schema it names.
-- Dev keeps serving and leaves broken documents out, showing the first error in the overlay.
+- Dev keeps serving and leaves broken documents out, showing every error in the overlay, at the first one's location.
 - `MissingPluginError`, or "does not provide an export named", means the plugin isn't in `vite.config.ts` or the script runs without `tomekit/register`.
 - Types in `.tomekit` update on each build and while the dev server runs.
 
-If still stuck, the docs are Markdown too: https://tomekit.aayush.cv/llms.txt lists every page. They describe the latest version, so prefer this guide and the types where they differ.
+If still stuck, the docs are Markdown too: https://tomekit.aayush.cv/llms.txt is the page index, and the API index pages it lists link to each export's page. The docs describe the latest version, so prefer this guide and the types where they differ.

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { build, createLogger, createServer } from "vite";
@@ -464,6 +464,44 @@ describe("tomekit()", () => {
     second.socket.close();
   });
 
+  it("reloads the browser once an error is fixed, even when the content is the same as before it", async () => {
+    const { project, server: dev } = await start({
+      "content/posts/hello.md": HELLO,
+    });
+
+    let sent: string[] = [];
+    dev.environments.client.hot.send = (payload: HotPayload) => {
+      sent.push(payload.type);
+    };
+
+    await loadPosts(dev);
+
+    await expect
+      .poll(async () => {
+        await project.write({
+          "content/posts/broken.md": "---\ntitle: 1\n---\n",
+        });
+
+        return sent;
+      })
+      .toContain("error");
+
+    sent = [];
+    await rm(path.join(project.root, "content/posts/broken.md"));
+
+    await expect.poll(() => sent).toContain("full-reload");
+
+    sent = [];
+    await project.write({ "tomekit.config.ts": "export default {{\n" });
+
+    await expect.poll(() => sent).toContain("full-reload");
+
+    sent = [];
+    await project.write({ "tomekit.config.ts": config });
+
+    await expect.poll(() => sent).toContain("full-reload");
+  });
+
   it("points the overlay at the config for an entry without a file", async () => {
     const { project, server: dev } = await start({
       "data/pages.json": pages({ title: "One" }),
@@ -830,55 +868,78 @@ export default defineConfig({
   });
 });
 
+async function startWatchBuild(post: string) {
+  onTestFinished(() => {
+    globalThis.tomekitRuns = 0;
+  });
+
+  const project = await createProject({
+    "content/posts/hello.md": post,
+    "src/main.ts":
+      'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
+    "tomekit.config.ts": config,
+  });
+
+  const watcher = await build({
+    build: {
+      rolldownOptions: { input: "src/main.ts" },
+      ssr: true,
+      watch: {},
+    },
+    configFile: false,
+    logLevel: "silent",
+    plugins: [tomekit()],
+    root: project.root,
+  });
+
+  if (!("close" in watcher)) {
+    throw new Error("vite build --watch returned no watcher");
+  }
+
+  onTestFinished(async () => {
+    await watcher.close();
+  });
+
+  async function bundle() {
+    try {
+      return await readFile(
+        path.join(project.root, "dist", "main.js"),
+        "utf-8"
+      );
+    } catch {
+      return "";
+    }
+  }
+
+  return { bundle, project, watcher };
+}
+
 describe("vite build --watch", () => {
   it("rebuilds the bundle when content changes", async () => {
-    onTestFinished(() => {
-      globalThis.tomekitRuns = 0;
-    });
-
-    const project = await createProject({
-      "content/posts/hello.md": HELLO,
-      "src/main.ts":
-        'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
-      "tomekit.config.ts": config,
-    });
-
-    const watcher = await build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        watch: {},
-      },
-      configFile: false,
-      logLevel: "silent",
-      plugins: [tomekit()],
-      root: project.root,
-    });
-
-    if (!("close" in watcher)) {
-      throw new Error("vite build --watch returned no watcher");
-    }
-
-    onTestFinished(async () => {
-      await watcher.close();
-    });
-
-    async function bundle() {
-      try {
-        return await readFile(
-          path.join(project.root, "dist", "main.js"),
-          "utf-8"
-        );
-      } catch {
-        return "";
-      }
-    }
+    const { bundle, project } = await startWatchBuild(HELLO);
 
     await expect.poll(bundle).toContain("hello");
 
     await project.write({ "content/posts/later.md": LATER });
 
     await expect.poll(bundle, { timeout: 5000 }).toContain("later");
+  });
+
+  it("builds once content that was broken from the start is fixed", async () => {
+    const { bundle, project, watcher } = await startWatchBuild(
+      "---\ntitle: 1\n---\n"
+    );
+
+    const events: string[] = [];
+    watcher.on("event", (event) => {
+      events.push(event.code);
+    });
+
+    await expect.poll(() => events).toContain("ERROR");
+
+    await project.write({ "content/posts/hello.md": HELLO });
+
+    await expect.poll(bundle, { timeout: 5000 }).toContain("hello");
   });
 });
 

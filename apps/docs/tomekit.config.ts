@@ -104,7 +104,7 @@ export default defineConfig({
 
         return {
           body: valueModule(
-            `# ${title}\n\n${description}\n\n> Every page: ${new URL("/llms.txt", site.url).href}\n\n${agentMarkdown(body).trimStart()}`
+            `# ${title}\n\n${description}\n\n> Page index: ${new URL("/llms.txt", site.url).href}\n\n${agentMarkdown(body).trimStart()}`
           ),
         };
       },

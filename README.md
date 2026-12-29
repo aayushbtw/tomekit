@@ -72,7 +72,7 @@ import { posts } from "tomekit/content";
 const post = posts.get("hello-world");
 
 post.metadata.title; // "Hello world"
-post.body; // "The first post."
+post.body; // "\nThe first post.\n"
 ```
 
 To render the body, see [Transform](https://tomekit.aayush.cv/transform) and [MDX](https://tomekit.aayush.cv/mdx).

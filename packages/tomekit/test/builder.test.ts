@@ -9,10 +9,12 @@ import {
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { ContentBuilder } from "../src/builder";
 import { ConfigLoadError } from "../src/errors";
+import type { LoadContext } from "../src/index";
 import { isFunction, isObject } from "../src/kind";
 import { createProject, jpeg, png, SOURCE } from "./project";
 
@@ -107,7 +109,25 @@ await globalThis.tomekitGate;
 throw new Error("typo in config");
 `;
 
-const slowConfig = `globalThis.tomekitStarted = true;\nawait globalThis.tomekitGate;\n${config}`;
+function titling(title: string): string {
+  return `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+globalThis.tomekitStarted = true;
+await globalThis.tomekitGate;
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ title: z.string() }),
+      transform: () => ({ metadata: { title: ${JSON.stringify(title)} } }),
+    },
+  },
+});
+`;
+}
 
 const countedConfig = `globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;\n${config}`;
 
@@ -287,6 +307,15 @@ function gate() {
   };
 }
 
+async function configStarted() {
+  await vi.waitFor(
+    () => {
+      expect(globalThis.tomekitStarted).toBe(true);
+    },
+    { timeout: 5000 }
+  );
+}
+
 const HELLO = "---\ntitle: Hello\n---\n";
 
 async function createBuilder(files: Record<string, string | Uint8Array>) {
@@ -432,6 +461,143 @@ describe(ContentBuilder, () => {
         path.join(project.root, "data"),
       ])
     );
+  });
+
+  it("reads glob characters in the root, a `directory()` folder and a `file()` path literally", async () => {
+    const app = "sites/{a,b} [old] (1)";
+
+    const { root } = await createProject({
+      [`${app}/content/[lang]/{a,b}/hello.md`]: HELLO,
+      [`${app}/data/(site) [en].yaml`]: "hello:\n  title: Hello\n",
+      [`${app}/tomekit.config.ts`]: `
+import { z } from "zod";
+import { defineConfig, directory, file } from ${JSON.stringify(SOURCE)};
+
+const schema = z.object({ title: z.string() });
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/[lang]/{a,b}", { files: ["**/*.md", "!drafts/**"] }),
+      schema,
+    },
+    site: { loader: file("data/(site) [en].yaml"), schema },
+  },
+});
+`,
+    });
+
+    const folder = path.join(root, app, "content/[lang]/{a,b}");
+    const dataFile = path.join(root, app, "data/(site) [en].yaml");
+
+    const builder = new ContentBuilder({
+      configPath: path.join(root, app, "tomekit.config.ts"),
+      dev: false,
+      rebuilds: true,
+      root: path.join(root, app),
+    });
+
+    const { errors } = await builder.load();
+
+    expect(errors).toStrictEqual([]);
+    expect(builder.watchFiles).toStrictEqual(
+      expect.arrayContaining([folder, dataFile])
+    );
+    expect({
+      dataFile: builder.changed(dataFile),
+      draft: builder.changed(path.join(folder, "drafts/new.md")),
+      post: builder.changed(path.join(folder, "guides/new.md")),
+    }).toStrictEqual({ dataFile: true, draft: false, post: true });
+  });
+
+  it("watches a `directory()` folder and a `file()` path that start with `!`", async () => {
+    const { root } = await createProject({
+      "!data/site.yaml": "hello:\n  title: Hello\n",
+      "!posts/hello.md": HELLO,
+      "tomekit.config.ts": `
+import { z } from "zod";
+import { defineConfig, directory, file } from ${JSON.stringify(SOURCE)};
+
+const schema = z.object({ title: z.string() });
+
+export default defineConfig({
+  collections: {
+    posts: { loader: directory("./!posts", { files: ["**/*.md", "!drafts/**"] }), schema },
+    site: { loader: file("!data/site.yaml"), schema },
+  },
+});
+`,
+    });
+
+    const builder = new ContentBuilder({
+      configPath: path.join(root, "tomekit.config.ts"),
+      dev: false,
+      rebuilds: true,
+      root,
+    });
+
+    const { errors } = await builder.load();
+
+    expect(errors).toStrictEqual([]);
+    expect({
+      dataFile: builder.changed(path.join(root, "!data/site.yaml")),
+      draft: builder.changed(path.join(root, "!posts/drafts/new.md")),
+      post: builder.changed(path.join(root, "!posts/new.md")),
+    }).toStrictEqual({ dataFile: true, draft: false, post: true });
+  });
+
+  it("watches a folder with Windows paths", async () => {
+    onTestFinished(() => {
+      vi.doUnmock("node:path");
+      vi.doUnmock("vite");
+      vi.resetModules();
+    });
+    vi.resetModules();
+    // oxlint-disable-next-line unicorn/import-style -- names the module to mock, imports nothing.
+    vi.doMock(import("node:path"), () => ({
+      ...path.win32,
+      default: path.win32,
+    }));
+
+    const { directory } = await import("../src/directory");
+    const posts = directory("content/posts");
+    let loaded = false;
+
+    const loader = {
+      load: async (context: LoadContext) => {
+        await posts.load(context);
+        loaded = true;
+
+        // Never settles, so the build stops before it writes to `C:\proj`, which macOS and Linux would create in the current folder.
+        return await Promise.race<never>([]);
+      },
+    };
+
+    // oxlint-disable-next-line vitest/prefer-import-in-mock -- `import()` type-checks the stub, and `runnerImport` is generic, so none fits.
+    vi.doMock("vite", () => ({
+      runnerImport: () => ({
+        dependencies: [],
+        module: {
+          default: { collections: { posts: { loader, schema: z.object({}) } } },
+        },
+      }),
+    }));
+
+    const { ContentBuilder: WindowsBuilder } = await import("../src/builder");
+
+    const builder = new WindowsBuilder({
+      configPath: "C:\\proj\\tomekit.config.ts",
+      dev: true,
+      rebuilds: true,
+      root: "C:\\proj",
+    });
+
+    void builder.load();
+
+    await expect.poll(() => loaded).toBe(true);
+
+    expect(builder.watchFiles).toContain("C:\\proj\\content\\posts");
+    expect(builder.changed("C:\\proj\\content\\posts\\a.md")).toBe(true);
   });
 
   it("lets a watcher skip only what every collection watching a folder leaves out", async () => {
@@ -643,6 +809,44 @@ export default defineConfig({
     expect(globalThis.tomekitImports).toBe(1);
   }, 15_000);
 
+  it("serves the new config when it is saved while the old one imports", async () => {
+    const release = gate();
+
+    const { builder, changed, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": titling("old"),
+    });
+
+    const loading = builder.load();
+    await configStarted();
+    await project.write({ "tomekit.config.ts": titling("new") });
+    changed("tomekit.config.ts");
+    release();
+
+    const { code } = await loading;
+
+    expect(code).toContain('"new"');
+  }, 15_000);
+
+  it("watches a file the config imports that was broken from the start", async () => {
+    const { builder, changed, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "suffix.ts": "export const suffix = ;",
+      "tomekit.config.ts": transforming,
+    });
+
+    await expect(builder.load()).rejects.toThrow(ConfigLoadError);
+    expect(builder.watchFiles).toContain(path.join(project.root, "suffix.ts"));
+
+    await project.write({ "suffix.ts": 'export const suffix = "!";' });
+
+    expect(changed("suffix.ts")).toBe(true);
+
+    const { code } = await builder.load();
+
+    expect(code).toContain('"Hello!"');
+  }, 15_000);
+
   it("writes a module to .tomekit that imports nothing and serves the same documents", async () => {
     const { builder, project } = await createBuilder({
       "content/posts/hello.md": HELLO,
@@ -764,29 +968,6 @@ export default defineConfig({
     });
   });
 
-  it("warns about an unmapped tsconfig when the config changes while it first imports", async () => {
-    const release = gate();
-
-    const { builder, changed } = await createBuilder({
-      "content/posts/hello.md": HELLO,
-      "tomekit.config.ts": slowConfig,
-      "tsconfig.json": "{}",
-    });
-
-    const first = builder.load();
-
-    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
-
-    changed("tomekit.config.ts");
-    release();
-
-    await expect(first).resolves.toMatchObject({
-      warnings: [
-        expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
-      ],
-    });
-  });
-
   it("warns about an unmapped tsconfig when a change lands while the first build reads it", async () => {
     const release = gate();
 
@@ -815,7 +996,11 @@ export default defineConfig({
       ],
     });
     expect(globalThis.tomekitLoads).toBe(2);
-  });
+
+    changed("data/pages.json");
+
+    await expect(builder.load()).resolves.toMatchObject({ warnings: [] });
+  }, 15_000);
 });
 
 function isImportModule(
@@ -1120,6 +1305,27 @@ describe("the cache in .tomekit", () => {
       expect(rebuilt.transforms).toBe(2);
     }
   );
+
+  it("keeps no result of a config that was saved while it imported", async () => {
+    const release = gate();
+
+    const { builder, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "tomekit.config.ts": titling("old"),
+    });
+
+    const loading = builder.load();
+    await configStarted();
+    // Not reported to the builder, as when the process ends before the watcher does.
+    await project.write({ "tomekit.config.ts": titling("new") });
+    release();
+    await loading;
+
+    const { code } = await buildInNewProcess(project.root);
+
+    expect(code).toContain('"new"');
+  }, 15_000);
 
   it("keeps dev results apart from build results", async () => {
     const { root } = await createCachedProject();

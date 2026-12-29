@@ -1,0 +1,5 @@
+# https://developers.cloudflare.com/workers/static-assets/redirects
+
+# The home page's slug. The site is static files, so the route's own redirect never runs on a direct request.
+/getting-started / 301
+/getting-started/ / 301

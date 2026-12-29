@@ -4,7 +4,7 @@ import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
-import { hasStableEntries, isMissing, REBUILDS } from "./directory";
+import { escapeGlob, hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
 import {
@@ -25,7 +25,8 @@ import type {
   Source,
   TransformContext,
 } from "./index";
-import { isNumber, isString } from "./kind";
+import { isNumber, isObject, isString } from "./kind";
+import { isFileModule, moduleSourceOf } from "./module";
 import { isLocated, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
@@ -34,6 +35,7 @@ import { serialize } from "./serialize";
 import type { Serialized } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
+import type { ValidateResult } from "./validate";
 import { assertContentValue, isPlainObject, keysOfString } from "./value";
 import type { ContentValue } from "./value";
 
@@ -101,12 +103,12 @@ function skip(reason?: string): Skipped {
 }
 
 /** Changes whenever anything the transform or the document could depend on changes. */
-function entryHashOf(entry: Entry, metadata: ContentValue): string {
-  const serialized = serialize({
-    file: entry.file === undefined ? undefined : { path: entry.file.path },
-    metadata,
-    slug: entry.slug,
-  });
+function entryHashOf(
+  entry: Entry,
+  file: ContentValue,
+  metadata: ContentValue
+): string {
+  const serialized = serialize({ file, metadata, slug: entry.slug });
 
   const rest = "json" in serialized ? serialized.json : serialized.source;
   // The body goes in as it is, since escaping it into the JSON costs more than hashing it.
@@ -131,12 +133,23 @@ function metadataOf(entry: Entry): ContentValue {
   return raw;
 }
 
+function fileOf(entry: Entry): ContentValue {
+  const file: unknown = entry.file;
+  assertContentValue(file, ["file"]);
+
+  return file;
+}
+
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
 function isSlug(value: unknown): value is string {
   return isString(value) && value !== "";
+}
+
+function reportedSlugs(issues: LoadResult["issues"] = []): string[] {
+  return issues.flatMap(({ slug }) => (isSlug(slug) ? [slug] : []));
 }
 
 async function isFile(file: string): Promise<boolean> {
@@ -300,13 +313,42 @@ function isLoadResult(value: unknown): value is LoadResult {
   );
 }
 
+/** The types rule these out, but a loader can return untyped data, eg from `fetch`. */
+function malformed(
+  name: string,
+  entry: Entry,
+  index: number
+): ContentError | undefined {
+  if (!isObject(entry)) {
+    return new ContentError(
+      { collection: name },
+      {
+        message: `entries[${index}] must be an object with a \`slug\`, eg \`{ slug: "hello" }\`, got ${String(entry)}`,
+      }
+    );
+  }
+
+  if (entry.file !== undefined && !isObject(entry.file)) {
+    return new ContentError(
+      { collection: name, slug: entry.slug },
+      {
+        message: `file must be an object with a \`path\`, eg \`{ path: "content/hello.md" }\`, got ${String(entry.file)}. Leave \`file\` out for an entry without one`,
+      }
+    );
+  }
+
+  return undefined;
+}
+
 /** Drops slugs the loader no longer returns. Returns whether the cache differs from `before`. */
 function pruneCache(
   cache: EntryCache,
   before: EntryCache,
   entries: readonly Entry[]
 ): boolean {
-  const present = new Set(entries.map((entry) => entry.slug));
+  const present = new Set(
+    entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
+  );
 
   for (const slug of cache.keys()) {
     if (!present.has(slug)) {
@@ -407,22 +449,23 @@ async function transformSource(
     };
   }
 
+  assertTransformResult(result);
+
   const { document, moduleImages, moduleText, module } = timed(
     profile,
     "serialize",
-    () => {
-      assertTransformResult(result);
-
-      return buildDocument(source, result, { collection: name, root });
-    }
+    () => buildDocument(source, result, { collection: name, root })
   );
 
+  const moduleSource = isFileModule(result.body)
+    ? moduleSourceOf(result.body)
+    : undefined;
+
   if (
-    module !== undefined &&
-    moduleText === undefined &&
-    !(await isFile(path.join(root, module)))
+    moduleSource?.kind === "file" &&
+    !(await isFile(path.resolve(root, moduleSource.path)))
   ) {
-    throw new MissingModuleError(module);
+    throw new MissingModuleError(moduleSource.path);
   }
 
   const serialized = timed(profile, "serialize", () => serialize(document));
@@ -504,7 +547,13 @@ async function buildEntry(
     async () => await validate(entry, metadata, collection.schema, locate)
   );
 
-  const validated = await validating;
+  let validated: ValidateResult;
+
+  try {
+    validated = await validating;
+  } catch (error) {
+    return failure(subject, error);
+  }
 
   if (validated.issues) {
     return {
@@ -612,9 +661,11 @@ async function loadEntry(
     cached = undefined;
   }
 
+  let fileInfo: ContentValue;
   let metadata: ContentValue;
 
   try {
+    fileInfo = fileOf(entry);
     metadata = timed(profile, "serialize", () => metadataOf(entry));
   } catch (error) {
     return failure(subject, error);
@@ -625,7 +676,7 @@ async function loadEntry(
     cache === undefined
       ? undefined
       : timed(profile, "hash", () =>
-          remembered(entry, entryHashOf(entry, metadata), stable)
+          remembered(entry, entryHashOf(entry, fileInfo, metadata), stable)
         );
 
   if (cached !== undefined && cached.hash === entryHash) {
@@ -677,14 +728,15 @@ async function loadCollection(
 
   function watch(patterns: Glob | readonly Glob[]) {
     const list = [patterns].flat();
+    const base = escapeGlob(root);
 
     watched.push({
       exclude: list
         .filter((pattern) => pattern.startsWith("!"))
-        .map((pattern) => path.resolve(root, pattern.slice(1))),
+        .map((pattern) => path.resolve(base, pattern.slice(1))),
       include: list
         .filter((pattern) => !pattern.startsWith("!"))
-        .map((pattern) => path.resolve(root, pattern)),
+        .map((pattern) => path.resolve(base, pattern)),
     });
     onWatch?.();
   }
@@ -760,7 +812,13 @@ async function loadCollection(
   const stable = hasStableEntries(collection.loader.load);
 
   const results = await Promise.all(
-    loaded.entries.map(async (entry) => {
+    loaded.entries.map(async (entry, index): Promise<EntryResult> => {
+      const error = malformed(name, entry, index);
+
+      if (error !== undefined) {
+        return { errors: [error] };
+      }
+
       const key =
         entry.file === undefined
           ? `slug:${entry.slug}`
@@ -817,7 +875,7 @@ async function loadCollection(
   }
 
   return {
-    broken,
+    broken: new Set([...broken, ...reportedSlugs(loaded.issues)]),
     cacheChanged,
     documents,
     errors,

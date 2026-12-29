@@ -242,6 +242,26 @@ describe(directory, () => {
     });
   });
 
+  it("reports broken YAML in a file whose `slug` option throws", async () => {
+    const root = await project({
+      "content/posts/about.md": "---\ntitle: [unclosed\n---\n",
+    });
+
+    const { errors } = await loadCollection(
+      "posts",
+      slugged((file) => {
+        throw new Error(`no number in ${file}`);
+      }),
+      root
+    );
+
+    expect(messages(errors)).toStrictEqual([
+      expect.stringMatching(
+        /^content\/posts\/about\.md:2:17: unexpected end of the stream/u
+      ),
+    ]);
+  });
+
   it("reports a bad slug together with schema errors, and leaves the file out", async () => {
     const root = await project({
       "content/posts/bad.md": '---\nslug: ""\n---\n',

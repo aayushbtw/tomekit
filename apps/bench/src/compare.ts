@@ -6,12 +6,21 @@ import { machine, readRun, RESULTS } from "./results.ts";
 
 function delta(before: number, after: number): string {
   const change = after - before;
+
+  if (!Number.isFinite(change)) {
+    return "n/a";
+  }
+
   const sign = change > 0 ? "+" : "";
 
   const percent =
     before === 0 ? "" : ` (${sign}${Math.round((change / before) * 100)}%)`;
 
   return `${sign}${ms(change)}${percent}`;
+}
+
+function cell(values: readonly number[]): string {
+  return values.length === 0 ? "n/a" : ms(median(values));
 }
 
 const [from, to, size = "1000"] = process.argv.slice(2);
@@ -43,10 +52,12 @@ for (const [scenario, run] of Object.entries(after.scenarios)) {
       [was?.warm, warm],
       [was?.dev, dev],
     ].map(([previousValues = [], values = []]) => {
-      const earlier = median(previousValues);
-      const now = median(values);
+      const change =
+        previousValues.length === 0 || values.length === 0
+          ? "n/a"
+          : delta(median(previousValues), median(values));
 
-      return `${ms(earlier)} → ${ms(now)} | ${delta(earlier, now)}`;
+      return `${cell(previousValues)} → ${cell(values)} | ${change}`;
     });
 
     return `| ${label.replaceAll(" ", "&nbsp;")} | ${columns.join(" | ")} |`;
