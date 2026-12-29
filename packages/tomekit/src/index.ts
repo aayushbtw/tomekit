@@ -158,7 +158,7 @@ interface LoadIssue {
   line?: number;
   /** What went wrong, then what to do, eg `title: expected a string. Add a title`. */
   message: string;
-  /** The entry's slug, for an entry without a file. */
+  /** The entry's slug, which names an entry without a `file` and lets a reference to the entry say it has errors. */
   slug?: string;
 }
 
@@ -460,14 +460,19 @@ type UniquePaths<TMetadata> = [KeyPath<TMetadata, number | string>] extends [
   ? readonly "this collection has no string or number fields to make unique"[]
   : readonly KeyPath<TMetadata, number | string>[];
 
+// A brand adds a key to an array, and a mapped type turns an array with extra keys into a plain object.
+type UnbrandedKey = keyof unknown[] | `${number}`;
+
 // Replaces the strings in a value, and in its arrays, with `TSlug`.
 type Slugged<TValue, TSlug> = TValue extends string
   ? TSlug
-  : TValue extends (infer TItem)[]
-    ? Slugged<TItem, TSlug>[]
-    : TValue extends readonly (infer TItem)[]
-      ? readonly Slugged<TItem, TSlug>[]
-      : TValue;
+  : TValue extends readonly unknown[]
+    ? keyof TValue extends UnbrandedKey
+      ? { [TKey in keyof TValue]: Slugged<TValue[TKey], TSlug> }
+      : TValue extends unknown[]
+        ? Slugged<TValue[number], TSlug>[]
+        : readonly Slugged<TValue[number], TSlug>[]
+    : TValue;
 
 type NestedReferences<TReferences, TKey> = {
   [
@@ -481,26 +486,30 @@ type Referenced<TValue, TReferences, TSlugs> = [keyof TReferences] extends [
   never,
 ]
   ? TValue
-  : TValue extends (infer TItem)[]
-    ? Referenced<TItem, TReferences, TSlugs>[]
-    : TValue extends readonly (infer TItem)[]
-      ? readonly Referenced<TItem, TReferences, TSlugs>[]
-      : TValue extends BuiltIn | URL
-        ? TValue
-        : TValue extends object
-          ? {
-              [TKey in keyof TValue]: Referenced<
-                TKey extends keyof TReferences
-                  ? Slugged<
-                      TValue[TKey],
-                      TSlugs[TReferences[TKey] & keyof TSlugs]
-                    >
-                  : TValue[TKey],
-                NestedReferences<TReferences, TKey>,
-                TSlugs
-              >;
-            }
-          : TValue;
+  : TValue extends readonly unknown[]
+    ? keyof TValue extends UnbrandedKey
+      ? {
+          [TKey in keyof TValue]: Referenced<TValue[TKey], TReferences, TSlugs>;
+        }
+      : TValue extends unknown[]
+        ? Referenced<TValue[number], TReferences, TSlugs>[]
+        : readonly Referenced<TValue[number], TReferences, TSlugs>[]
+    : TValue extends BuiltIn | URL
+      ? TValue
+      : TValue extends object
+        ? {
+            [TKey in keyof TValue]: Referenced<
+              TKey extends keyof TReferences
+                ? Slugged<
+                    TValue[TKey],
+                    TSlugs[TReferences[TKey] & keyof TSlugs]
+                  >
+                : TValue[TKey],
+              NestedReferences<TReferences, TKey>,
+              TSlugs
+            >;
+          }
+        : TValue;
 
 /**
  * Types a document's referenced metadata fields as the slugs of the

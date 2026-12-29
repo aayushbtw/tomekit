@@ -6,7 +6,6 @@
     "#/*": "./src/*"
   },
   "scripts": {
-    "deploy": "void deploy --platform cloudflare",
     "generate-routes": "tsr generate",
     "preview": "vp preview",
     "test": "vp test run"

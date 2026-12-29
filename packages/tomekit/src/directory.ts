@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { Entry, FileInfo, Loader, LoadContext, LoadIssue } from "./index";
 import { isString } from "./kind";
-import { formatOf, parse } from "./parse";
+import { formatOf, parse, pathSlug } from "./parse";
 import type { LocatedEntry } from "./parse";
 import { isProfiled, PROFILE, timed } from "./profile";
 import type { PhaseRecorder } from "./profile";
@@ -334,6 +334,19 @@ function foundFiles(
   }));
 }
 
+/** The slug the path gives, so a reference to a file without an entry can say it has errors. */
+function slugOfBroken(
+  file: string,
+  slugOf: ((file: string) => string) | undefined
+): string | undefined {
+  try {
+    return pathSlug(file, slugOf).slug;
+  } catch {
+    // The file's own problem is already reported, and `slugOf` throwing must not replace it.
+    return undefined;
+  }
+}
+
 async function read(
   { absolute, file, filePath }: FoundFile,
   slug: ((file: string) => string) | undefined,
@@ -362,6 +375,16 @@ async function read(
 
     profile?.run("parse");
 
+    if (parsed.entry === undefined) {
+      const broken = slugOfBroken(file, slug);
+
+      return {
+        entry: undefined,
+        filePath,
+        issues: parsed.issues.map((issue) => ({ ...issue, slug: broken })),
+      };
+    }
+
     return { filePath, ...parsed };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -369,7 +392,7 @@ async function read(
     return {
       entry: undefined,
       filePath,
-      issues: [{ cause: error, message }],
+      issues: [{ cause: error, message, slug: slugOfBroken(file, slug) }],
     };
   }
 }

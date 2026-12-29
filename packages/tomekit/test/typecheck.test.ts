@@ -24,6 +24,10 @@ export default defineConfig({
       loader: directory("content/pages"),
       schema: z.object({ order: z.number() }),
     }),
+    config: defineCollection({
+      loader: directory("content/pages"),
+      schema: z.object({ order: z.number() }),
+    }),
     index: defineCollection({
       loader: directory("content/pages"),
       schema: z.object({ order: z.number() }),
@@ -64,14 +68,14 @@ const tsconfig = JSON.stringify({
   include: ["*.ts", ".tomekit/**/*.ts"],
 });
 
-async function typecheck(usage: string) {
+async function typecheck(usage: string, configFile = "tomekit.config.ts") {
   const project = await createProject({
     "content/authors/ada.md": "---\nname: Ada\n---\n",
     "content/pages/home.md": "---\norder: 1\n---\n",
     "content/posts/hello.md": "---\ntitle: Hello\n---\n",
     "content/quotes/first.md":
       "---\nauthor: ada\nsources:\n  - post: hello\n---\n",
-    "tomekit.config.ts": config,
+    [configFile]: config,
     "tsconfig.json": tsconfig,
     "usage.ts": usage,
   });
@@ -79,7 +83,7 @@ async function typecheck(usage: string) {
   const server = await createServer({
     configFile: false,
     logLevel: "silent",
-    plugins: [tomekit()],
+    plugins: [tomekit({ config: configFile })],
     root: project.root,
     server: { hmr: false, middlewareMode: true },
   });
@@ -162,6 +166,23 @@ export { name, slug, unchecked, type Archive };
     expect(output).toContain('"archive"');
     expect(output).toContain("possibly 'undefined'");
   }, 30_000);
+
+  it.each(["tomekit.config.mts", "tomekit.config.cts"])(
+    "type documents from %s",
+    async (configFile) => {
+      const output = await typecheck(
+        `
+import { posts } from "tomekit/content";
+
+export const title: number = posts.get("hello").metadata.title;
+`,
+        configFile
+      );
+
+      expect(output).toMatch(/usage\.ts\(4,14\): error TS2322/u);
+    },
+    30_000
+  );
 
   it("reject a slug or collection name literal that does not exist, naming the valid ones", async () => {
     const output = await typecheck(`
