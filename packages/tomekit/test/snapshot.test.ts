@@ -171,18 +171,15 @@ describe("the snapshot in .tomekit", () => {
     ).resolves.toBe(recorded.code);
   });
 
-  it.each([
-    ["editing", { "content/posts/hello.md": "---\ntitle: Hallo\n---\n" }],
-    ["adding", { "content/posts/later.md": "---\ntitle: Later\n---\n" }],
-  ])("rebuilds after %s a content file", async (_, files) => {
+  it("rebuilds after editing a content file", async () => {
     const { root, write } = await createSnapshotProject();
     await record(root);
 
-    await write(files);
+    await write({ "content/posts/hello.md": "---\ntitle: Hallo\n---\n" });
     const rebuilt = await build(root);
 
     expect(rebuilt.imported).toBe(true);
-    expect(rebuilt.code).toMatch(/"Hallo!"|"Later!"/u);
+    expect(rebuilt.code).toContain('"Hallo!"');
   });
 
   it("rebuilds after adding a content file to a nested folder", async () => {

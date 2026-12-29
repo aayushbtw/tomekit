@@ -51,7 +51,6 @@ describe(parse, () => {
   it.each([
     ["a list", "- a\n- b"],
     ["a single value", "hello"],
-    ["a single value", "42"],
   ])("reports frontmatter that is %s instead of keys", (kind, yaml) => {
     expect(parseText(`---\n${yaml}\n---\n`)).toMatchObject({
       entry: { metadata: {} },

@@ -772,12 +772,8 @@ export default defineConfig({
 
     const stale = builder.load();
 
-    await vi.waitFor(
-      () => {
-        expect(globalThis.tomekitLoads).toBe(1);
-      },
-      { timeout: 5000 }
-    );
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
     changed("data/pages.json");
     release();
 
@@ -797,12 +793,8 @@ export default defineConfig({
 
     const failing = builder.load();
 
-    await vi.waitFor(
-      () => {
-        expect(globalThis.tomekitStarted).toBe(true);
-      },
-      { timeout: 5000 }
-    );
+    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
+
     await project.write({ "tomekit.config.ts": countedConfig });
     changed("tomekit.config.ts");
     const replacing = await builder.load();
@@ -964,9 +956,8 @@ export default defineConfig({
 
     const first = builder.load();
 
-    await vi.waitFor(() => {
-      expect(globalThis.tomekitLoads).toBe(1);
-    });
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
     changed("data/pages.json");
     release();
 
@@ -1056,7 +1047,6 @@ describe("generated modules", () => {
 
     expect(errors).toStrictEqual([]);
     expect(code).not.toContain("Hello body");
-    expect(modules).toHaveProperty("importModule");
     expect(isImportModule(modules)).toBe(true);
     await expect(
       isImportModule(modules) ? modules.importModule(String(post)) : undefined
