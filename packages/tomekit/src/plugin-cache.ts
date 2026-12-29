@@ -112,10 +112,6 @@ function isCacheFile(value: unknown): value is CacheFile {
   );
 }
 
-function relativeId(root: string, id: string): string | undefined {
-  return path.isAbsolute(id) ? path.relative(root, id) : undefined;
-}
-
 function withoutQuery(id: string): string {
   const query = id.indexOf("?");
 
@@ -207,16 +203,10 @@ class PluginCache {
   }
 
   get(id: string, code: string): TransformOutput {
-    const relative = relativeId(this.#root, id);
+    const relative = path.relative(this.#root, id);
+    const stored = this.#results.get(relative);
 
-    const stored =
-      relative === undefined ? undefined : this.#results.get(relative);
-
-    if (
-      relative === undefined ||
-      stored === undefined ||
-      stored.inputHash !== hashOf([code])
-    ) {
+    if (stored === undefined || stored.inputHash !== hashOf([code])) {
       return undefined;
     }
 
@@ -231,12 +221,6 @@ class PluginCache {
     code: string,
     result: TransformOutput
   ): Unstorable | undefined {
-    const relative = relativeId(this.#root, id);
-
-    if (relative === undefined) {
-      return undefined;
-    }
-
     if (result === undefined || result === null) {
       this.delete(id);
 
@@ -255,6 +239,7 @@ class PluginCache {
       return stored;
     }
 
+    const relative = path.relative(this.#root, id);
     this.#results.set(relative, stored);
     this.#touched.add(relative);
     this.#dirty = true;
@@ -263,9 +248,7 @@ class PluginCache {
   }
 
   delete(id: string): void {
-    const relative = relativeId(this.#root, id);
-
-    if (relative !== undefined && this.#results.delete(relative)) {
+    if (this.#results.delete(path.relative(this.#root, id))) {
       this.#dirty = true;
     }
   }

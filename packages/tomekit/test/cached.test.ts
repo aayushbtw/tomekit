@@ -247,6 +247,30 @@ describe("cached()", () => {
     );
   });
 
+  it("compiles a virtual module every time, without a message", async () => {
+    const { root } = await createApp({
+      "src/main.js":
+        'import note from "virtual:note.mdx";\nimport watched from "virtual:watched.mdx";\nexport default [note, watched];\n',
+    });
+
+    const virtual: Plugin = {
+      load: (id) =>
+        id.startsWith("\0virtual:")
+          ? `# ${path.basename(id.slice("\0virtual:".length), ".mdx")}\n`
+          : undefined,
+      name: "virtual",
+      resolveId: (id) => (id.startsWith("virtual:") ? `\0${id}` : undefined),
+    };
+
+    const { code, messages } = await buildApp(root, { plugins: [virtual] });
+    await buildApp(root, { plugins: [virtual] });
+
+    expect(runs()).toBe(4);
+    expect(code).toContain('"# NOTE\\n!"');
+    expect(code).toContain('"# WATCHED\\n!"');
+    expect(messages).toBe("");
+  });
+
   it.each([
     ["before", 'cached(upper()), tomekit({ root: ".." })'],
     ["after", 'tomekit({ root: ".." }), cached(upper())'],
