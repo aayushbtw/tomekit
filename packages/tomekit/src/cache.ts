@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { isFile, isFileStat } from "./collection";
-import type { BuiltDocument, EntryCache, FileStat } from "./collection";
+import { isFile, isFileRead } from "./collection";
+import type { BuiltDocument, EntryCache, FileRead } from "./collection";
 import { replaceFile } from "./generate";
 import { imagePathOf, isImage, withImagePath } from "./image";
 import { isBoolean, isNumber, isPrimitive, isString } from "./kind";
@@ -20,7 +20,7 @@ import {
 import type { ContentFields, ContentValue } from "./value";
 
 /** Changed whenever a cache file's shape or meaning changes, so older files are dropped. */
-const FORMAT = "2";
+const FORMAT = "3";
 
 /** Checked from the root up. `runnerImport` lists no file under `node_modules`, so a package upgrade shows only here. */
 const LOCKFILES = [
@@ -54,7 +54,7 @@ interface CacheRecord {
   /** The output as `serialize` wrote it, when it is JSON. */
   json?: string;
   module?: string;
-  reads?: FileStat[];
+  reads?: readonly FileRead[];
   setsSlug: boolean;
   /** The reason the transform skipped the document, or `null` when it gave none. */
   skip?: string | null;
@@ -177,7 +177,7 @@ function hasOptionalFields(
       ("moduleText" in value &&
         !("module" in value && isString(value.moduleText))) ||
       ("reads" in value &&
-        !(Array.isArray(value.reads) && value.reads.every(isFileStat)))
+        !(Array.isArray(value.reads) && value.reads.every(isFileRead)))
     )
   );
 }

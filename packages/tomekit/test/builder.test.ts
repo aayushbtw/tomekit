@@ -1285,6 +1285,28 @@ describe("the cache in .tomekit", () => {
     expect(edited.code).toContain('"two!"');
   });
 
+  it("reruns no transform in another copy of the project that has its cache", async () => {
+    const files = {
+      "snippets/hello.ts": "one",
+      "tomekit.config.ts": reading,
+    };
+
+    const { root } = await createCachedProject(files);
+    const cold = await buildInNewProcess(root);
+
+    const cache = ".tomekit/cache/build/posts.json";
+
+    const copy = await createCachedProject({
+      ...files,
+      [cache]: await readFile(path.join(root, cache)),
+    });
+
+    await expect(buildInNewProcess(copy.root)).resolves.toStrictEqual({
+      ...cold,
+      transforms: 0,
+    });
+  });
+
   it("reruns in a new process only the transform whose image was replaced", async () => {
     const { root, write } = await createCachedProject({
       "content/posts/cover.png": png(1200, 630),
