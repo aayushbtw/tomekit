@@ -4,12 +4,13 @@ import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
   const router = createTanStackRouter({
+    // The site scrolls smoothly, so a new page would open mid-way and glide to its heading or its top.
+    defaultHashScrollIntoView: { behavior: "instant" },
     defaultPreload: navigator.connection?.saveData === true ? false : "intent",
     // Five minutes, when the router also drops them: a tab left open then gets pages from a newer deploy.
     defaultPreloadStaleTime: 300_000,
     routeTree,
     scrollRestoration: true,
-    // The site scrolls smoothly, so a new page would open mid-way and glide to its top.
     scrollRestorationBehavior: "instant",
   });
 

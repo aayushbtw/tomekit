@@ -321,6 +321,7 @@ function Table(props: ComponentPropsWithoutRef<"table">) {
 function Anchor({ children, ...props }: ComponentPropsWithoutRef<"a">) {
   const { href } = props;
 
+  // `props` must keep `href`: the router takes the hash from it, and would read `to` as one path.
   return href !== undefined && isPageLink(href) ? (
     <Link
       {...props}
