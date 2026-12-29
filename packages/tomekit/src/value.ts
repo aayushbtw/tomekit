@@ -15,7 +15,15 @@ import { isFileModule } from "./module";
 
 const IDENTIFIER = /^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u;
 
-const PLAIN_PROTOTYPES = new Set<object | null>([Object.prototype, null]);
+const WRITABLE_PROTOTYPES = new Set<object | null>([
+  Date.prototype,
+  Map.prototype,
+  Object.prototype,
+  RegExp.prototype,
+  Set.prototype,
+  URL.prototype,
+  null,
+]);
 
 /** A value tomekit can write into a generated module, as `transform` output or parsed frontmatter. */
 type ContentValue =
@@ -136,6 +144,24 @@ function isWholeValue(value: unknown): value is Date | RegExp | URL {
   );
 }
 
+interface Instance {
+  readonly constructor?: unknown;
+}
+
+/** Whether an object is directly one of the kinds tomekit writes. A subclass is not, since its own fields would be lost. */
+function isWritable(value: Instance): boolean {
+  const prototype = Reflect.getPrototypeOf(value);
+
+  // Every realm's `Array.prototype` is an array itself, and a subclass's prototype is not.
+  return Array.isArray(value)
+    ? Array.isArray(prototype)
+    : WRITABLE_PROTOTYPES.has(prototype);
+}
+
+function classNameOf({ constructor }: Instance): string {
+  return isFunction(constructor) ? constructor.name : "";
+}
+
 /**
  * Checks that a value can be written into content, and throws an
  * `UnserializableValueError` naming the key path of the first one that cannot.
@@ -184,62 +210,57 @@ function assertValueAt(
     );
   }
 
+  if (!isWritable(boxed)) {
+    throw new UnserializableInstanceError(classNameOf(boxed), formatPath(path));
+  }
+
   if (isWholeValue(value)) {
     return;
   }
 
   parents.add(boxed);
 
-  try {
-    if (boxed instanceof Map) {
-      let index = 0;
+  if (boxed instanceof Map) {
+    let index = 0;
 
-      for (const [key, entry] of boxed) {
-        path.push(index, 0);
-        assertValueAt(key, path, parents);
-        path[path.length - 1] = 1;
-        assertValueAt(entry, path, parents);
-        path.length -= 2;
-        index += 1;
-      }
-    } else if (boxed instanceof Set) {
-      let index = 0;
-
-      for (const entry of boxed) {
-        path.push(index);
-        assertValueAt(entry, path, parents);
-        path.pop();
-        index += 1;
-      }
-    } else if (Array.isArray(boxed)) {
-      // Indexed, not `forEach`: `forEach` skips a sparse array's holes, which are checked as `undefined`.
-      for (let index = 0; index < boxed.length; index += 1) {
-        path.push(index);
-        assertValueAt(boxed[index], path, parents);
-        path.pop();
-      }
-    } else {
-      // Its only key is a symbol, so without this it would pass as an empty object.
-      if (isFileModule(boxed)) {
-        throw new MisplacedModuleError(formatPath(path));
-      }
-
-      if (!PLAIN_PROTOTYPES.has(Reflect.getPrototypeOf(boxed))) {
-        throw new UnserializableInstanceError(
-          boxed.constructor.name,
-          formatPath(path)
-        );
-      }
-
-      for (const [key, entry] of Object.entries(boxed)) {
-        path.push(key);
-        assertValueAt(entry, path, parents);
-        path.pop();
-      }
+    for (const [key, entry] of boxed) {
+      path.push(index, 0);
+      assertValueAt(key, path, parents);
+      path[path.length - 1] = 1;
+      assertValueAt(entry, path, parents);
+      path.length -= 2;
+      index += 1;
     }
-  } finally {
-    parents.delete(boxed);
+  } else if (boxed instanceof Set) {
+    let index = 0;
+
+    for (const entry of boxed) {
+      path.push(index);
+      assertValueAt(entry, path, parents);
+      path.pop();
+      index += 1;
+    }
+  } else if (Array.isArray(boxed)) {
+    // Indexed, not `forEach`: `forEach` skips a sparse array's holes, which are checked as `undefined`.
+    for (let index = 0; index < boxed.length; index += 1) {
+      path.push(index);
+      assertValueAt(boxed[index], path, parents);
+      path.pop();
+    }
+  } else {
+    // Its only key is a symbol, so without this it would pass as an empty object.
+    if (isFileModule(boxed)) {
+      throw new MisplacedModuleError(formatPath(path));
+    }
+
+    for (const [key, entry] of Object.entries(boxed)) {
+      path.push(key);
+      assertValueAt(entry, path, parents);
+      path.pop();
+    }
   }
+
+  parents.delete(boxed);
 }
 
 function keysOfString(value: ContentValue, text: string): string[] | undefined {

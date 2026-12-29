@@ -40,13 +40,6 @@ type Report = Readonly<Record<string, Json>>;
 
 type Check = Readonly<{ check: string; detail: string; ok: boolean }>;
 
-interface Args {
-  label: string | undefined;
-  positional: string[];
-  tail: string[];
-  timeout: string | undefined;
-}
-
 function listExamples(): string[] {
   return fs
     .readdirSync(path.join(REPO, "examples"))
@@ -131,11 +124,13 @@ function doctor(): void {
   });
 
   const vp = spawnSync("vp", ["--version"], { encoding: "utf-8" });
-  const [vpVersion = ""] = vp.stdout.split("\n");
 
   checks.push({
     check: "vp on PATH",
-    detail: vp.status === 0 ? vpVersion : "not found. Install Vite+",
+    detail:
+      vp.status === 0
+        ? (vp.stdout.split("\n")[0] ?? "")
+        : "not found. Install Vite+",
     ok: vp.status === 0,
   });
 
@@ -198,6 +193,10 @@ function scratch([example = ""]: string[]): void {
     encoding: "utf-8",
   });
 
+  if (install.error) {
+    fail(`"vp add" failed to run in ${dir}: ${install.error.message}`);
+  }
+
   if (install.status !== 0) {
     fail(`vp add failed in ${dir}:\n${install.stdout}\n${install.stderr}`);
   }
@@ -205,7 +204,7 @@ function scratch([example = ""]: string[]): void {
   out({ dir, example, tomekit });
 }
 
-function splitArgs(args: string[]): Args {
+function splitArgs(args: string[]) {
   const dash = args.indexOf("--");
   const head = dash === -1 ? args : args.slice(0, dash);
   const tail = dash === -1 ? [] : args.slice(dash + 1);

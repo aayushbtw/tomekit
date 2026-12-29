@@ -23,11 +23,6 @@ const typography = stylex.create({
     letterSpacing: letterSpacings.sm,
     lineHeight: lineHeights.sm,
   },
-  xl: {
-    fontSize: fontSizes.xl,
-    letterSpacing: letterSpacings.xl,
-    lineHeight: lineHeights.xl,
-  },
   xs: {
     fontSize: fontSizes.xs,
     letterSpacing: letterSpacings.xs,

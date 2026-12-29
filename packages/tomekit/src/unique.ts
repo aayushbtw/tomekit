@@ -30,13 +30,15 @@ function checkUnique(
 ): UniqueResult {
   const errors: ContentError[] = [];
   const leftOut = new Map<string, Set<string>>();
+  // A Map, since `unique.toString` is a function when no collection sets it.
+  const byName = new Map(Object.entries(unique));
 
   for (const collection of collections) {
     const removed = new Set<string>();
     leftOut.set(collection.name, removed);
 
     const paths = new Map(
-      (unique[collection.name] ?? []).map((path): [string, Owners] => [
+      (byName.get(collection.name) ?? []).map((path): [string, Owners] => [
         path,
         new Map(),
       ])
@@ -106,4 +108,4 @@ function checkUnique(
   return { errors, leftOut };
 }
 
-export { checkUnique, type Unique, type UniqueResult };
+export { checkUnique, type Unique };

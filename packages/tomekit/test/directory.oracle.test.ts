@@ -41,7 +41,7 @@
  * (GitHub aayushbtw), 2026-12-07: file path order, not a display order.
  * Reload: after every sequence of writes, deletes, renames and symlink
  * retargets, one rebuilding loader returns what a fresh load does, including an edit
- * that keeps size and mtime (the reload tests in directory.test.ts).
+ * that keeps size and mtime.
  *
  * The model is a small glob matcher over the plan's tree, written from the
  * rules above, not from `fs.glob`: `**` and `*` skip dot names, only a literal
@@ -2059,7 +2059,7 @@ oracleProperty<ReloadHistory, undefined, ReloadPlan>({
   id: "directory/dev-reload",
   law: {
     authority:
-      'directory.test.ts, "reuses an unchanged file\'s document after another file changes" and "reloads a file edited without changing its size or mtime".',
+      'directory.test.ts, "reuses an unchanged file\'s document after another file changes".',
     limits:
       "Compares a rebuilding load with a fresh load after each step, so it says nothing about which files load: the selection law owns that. Steps change files and symlinks, not folders or permissions on their own; a write makes an unreadable file readable. Which files a reload reads again, and whether it reuses an unchanged file's entry, is not judged. A read error that clears while the file's size and times stay the same, eg `EMFILE`, can't be made on a real disk, so whether the parse cache keeps one is not judged.",
     statement:

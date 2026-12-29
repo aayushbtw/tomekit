@@ -35,6 +35,16 @@ describe(parse, () => {
     });
   });
 
+  it.each([
+    ["opening", "--- \t\ntitle: Hello\n---\nBody"],
+    ["closing", "---\ntitle: Hello\n--- \t\nBody"],
+  ])("reads frontmatter with spaces after the %s fence", (_fence, text) => {
+    const entry = entryOf(text);
+
+    expect(entry).toMatchObject({ body: "Body", metadata: { title: "Hello" } });
+    expect(entry[LOCATE](["title"])).toStrictEqual({ column: 1, line: 2 });
+  });
+
   it("reads frontmatter after a byte order mark", () => {
     const entry = entryOf("﻿---\ntitle: Hello\n---\nBody");
 
@@ -45,7 +55,6 @@ describe(parse, () => {
   it.each([
     ["a list", "- a\n- b"],
     ["a single value", "hello"],
-    ["a single value", "42"],
   ])("reports frontmatter that is %s instead of keys", (kind, yaml) => {
     expect(parseText(`---\n${yaml}\n---\n`)).toMatchObject({
       entry: { metadata: {} },

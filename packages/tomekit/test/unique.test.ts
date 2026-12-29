@@ -138,4 +138,16 @@ describe(checkUnique, () => {
       ).leftOut
     ).toStrictEqual(["copy"]);
   });
+
+  it("checks nothing in a collection without unique fields, even one named like a member every object has", () => {
+    const documents = [page("about", { id: 1 }), page("copy", { id: 1 })];
+    const names = ["constructor", "hasOwnProperty", "toString", "valueOf"];
+
+    expect(
+      checkUnique(
+        names.map((name) => ({ documents, name })),
+        { pages: ["id"] }
+      ).errors
+    ).toStrictEqual([]);
+  });
 });

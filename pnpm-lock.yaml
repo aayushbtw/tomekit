@@ -339,12 +339,6 @@ importers:
       '@stylexjs/unplugin':
         specifier: ^0.19.2
         version: 0.19.2(supports-color@10.2.2)(unplugin@2.3.11)
-      '@tanstack/intent':
-        specifier: ^0.5.7
-        version: 0.5.7
-      '@tanstack/router-cli':
-        specifier: ^1.168.4
-        version: 1.168.4(supports-color@10.2.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -2112,11 +2106,6 @@ packages:
     resolution: {integrity: sha512-2OhfbIrTd4op25wMunjAIqdBpTzcI5aBMy95x+5XdRJdtqKcP2/M/A0ODKmcfCz7GriNsOX24UYt2zK3qJY+0A==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/intent@0.5.7':
-    resolution: {integrity: sha512-d20Ra+ejIe7VH4hYmxtPKpsODHVi96102spYwf87zVA5VxfVj9tFMik4EN6e5IJQNaQyLHRo+LBNxQa4BYt2Mw==}
-    engines: {node: '>=20.12.0'}
-    hasBin: true
-
   '@tanstack/markdown@1.2.4':
     resolution: {integrity: sha512-Mx/wgSU0ozOcPeC0j3qcFRDAwbAau9FqaGv2SJPGh0JtQeDpcekzQj+bLpP8lm5cQDtOzL6g4T1ndsdN+zdwZQ==}
     peerDependencies:
@@ -2200,11 +2189,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  '@tanstack/router-cli@1.168.4':
-    resolution: {integrity: sha512-ImwFzZmz4dEhjrt3GJiLgW2oQdojoBr1Vd6qmlJegz34fkjz8ZSmGJL/zBj8JlPlvojg07sGesPmvQvtzZhBpQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    hasBin: true
 
   '@tanstack/router-core@1.173.1':
     resolution: {integrity: sha512-uJQOdhqgIXGNFr2Z3f6GrW4vOPIqjiPKokn8oHXN3rERsedCHUxUDUkKYC26T73yC6+ZN3MAgUgZBGvMIF0jng==}
@@ -5930,8 +5914,6 @@ snapshots:
 
   '@tanstack/history@1.162.6': {}
 
-  '@tanstack/intent@0.5.7': {}
-
   '@tanstack/markdown@1.2.4(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
@@ -6034,14 +6016,6 @@ snapshots:
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.4
-
-  '@tanstack/router-cli@1.168.4(supports-color@10.2.2)':
-    dependencies:
-      '@tanstack/router-generator': 1.169.3(supports-color@10.2.2)
-      cac: 7.1.0
-      chokidar: 5.0.0
-    transitivePeerDependencies:
-      - supports-color
 
   '@tanstack/router-core@1.173.1':
     dependencies:

@@ -54,6 +54,10 @@ export function add(a: number, b: number): number {
 `;
 }
 
+function slugAt(index: number): string {
+  return `post-${String(index).padStart(5, "0")}`;
+}
+
 /** A project folder with `size` posts, the templates for `scenario` and every tool's entry. */
 async function fixture(size: number, scenario: Scenario): Promise<string> {
   // Its own folder, since its files have another extension.
@@ -69,19 +73,17 @@ async function fixture(size: number, scenario: Scenario): Promise<string> {
   await mkdir(posts, { recursive: true });
   const existing = await readdir(posts);
 
-  if (existing.length !== size) {
-    await Promise.all(
-      Array.from({ length: size }, async (_, index) => {
-        await writeFile(
-          path.join(
-            posts,
-            `post-${String(index).padStart(5, "0")}.${extension}`
-          ),
-          post(index)
-        );
-      })
-    );
-  }
+  // `measure.ts` edits the first post, and an interrupted run leaves its edit there.
+  const outdated = existing.length === size ? Math.min(size, 1) : size;
+
+  await Promise.all(
+    Array.from({ length: outdated }, async (_, index) => {
+      await writeFile(
+        path.join(posts, `${slugAt(index)}.${extension}`),
+        post(index)
+      );
+    })
+  );
 
   await cp(path.join(BENCH, "template", "entries"), root, { recursive: true });
   await cp(path.join(BENCH, "template", scenario), root, { recursive: true });
@@ -89,4 +91,4 @@ async function fixture(size: number, scenario: Scenario): Promise<string> {
   return root;
 }
 
-export { fixture, type Scenario, SCENARIOS };
+export { fixture, type Scenario, SCENARIOS, slugAt };

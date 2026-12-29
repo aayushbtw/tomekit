@@ -6,7 +6,6 @@ import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router";
 
 import { NotFound } from "#/components/not-found";
 import { site } from "#/lib/site";
-// Relative, not `#/`: the StyleX compiler can't resolve package import aliases.
 import { colors, fonts } from "#/styles/tokens.stylex";
 
 import appCss from "#/styles/styles.css?url";

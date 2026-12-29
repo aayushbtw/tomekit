@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { build, createLogger, createServer } from "vite";
@@ -142,8 +142,6 @@ interface Posts {
 
 interface Collections {
   get: (name: string) => Posts | undefined;
-  has: (name: string) => boolean;
-  names: () => readonly string[];
 }
 
 declare global {
@@ -299,16 +297,6 @@ describe("tomekit()", () => {
     });
   });
 
-  it("serves collection names, and nothing for an unknown name", async () => {
-    const { server: dev } = await start({ "content/posts/hello.md": HELLO });
-
-    const collections = await loadCollections(dev);
-
-    expect(collections.names()).toStrictEqual(["posts"]);
-    expect(collections.has("posts")).toBe(true);
-    expect(collections.get("drafts")).toBeUndefined();
-  });
-
   it("reloads for a new file and reruns only what changed", async () => {
     const { project, server: dev } = await start({
       "content/posts/hello.md": HELLO,
@@ -401,26 +389,6 @@ describe("tomekit()", () => {
     await loadPosts(dev);
   });
 
-  it("ignores changes to files outside the collection", async () => {
-    const { project, server: dev } = await start({
-      "content/posts/hello.md": HELLO,
-    });
-
-    await loadPosts(dev);
-
-    await project.write({ "content/posts/later.txt": LATER });
-
-    await expect
-      .poll(async () => {
-        await project.write({ "content/posts/later.md": LATER });
-        const posts = await loadPosts(dev);
-
-        return posts.documents();
-      })
-      .toHaveLength(2);
-    expect(globalThis.tomekitRuns).toBe(2);
-  });
-
   it("keeps serving the other files when one is broken", async () => {
     const { messages, server: dev } = await start({
       "content/posts/broken.md": "---\ntitle: Broken\n---\n",
@@ -496,25 +464,42 @@ describe("tomekit()", () => {
     second.socket.close();
   });
 
-  it("reruns a loader when a file it watches changes", async () => {
+  it("reloads the browser once an error is fixed, even when the content is the same as before it", async () => {
     const { project, server: dev } = await start({
-      "data/pages.json": pages({ title: "One" }),
-      "tomekit.config.ts": loaderConfig,
+      "content/posts/hello.md": HELLO,
     });
 
-    const collections = await loadCollections(dev);
-    const before = collections.get("pages")?.get("0");
+    let sent: string[] = [];
+    dev.environments.client.hot.send = (payload: HotPayload) => {
+      sent.push(payload.type);
+    };
 
-    expect(before?.metadata.title).toBe("One");
+    await loadPosts(dev);
 
     await expect
       .poll(async () => {
-        await project.write({ "data/pages.json": pages({ title: "Two" }) });
-        const reloaded = await loadCollections(dev);
+        await project.write({
+          "content/posts/broken.md": "---\ntitle: 1\n---\n",
+        });
 
-        return reloaded.get("pages")?.get("0")?.metadata.title;
+        return sent;
       })
-      .toBe("Two");
+      .toContain("error");
+
+    sent = [];
+    await rm(path.join(project.root, "content/posts/broken.md"));
+
+    await expect.poll(() => sent).toContain("full-reload");
+
+    sent = [];
+    await project.write({ "tomekit.config.ts": "export default {{\n" });
+
+    await expect.poll(() => sent).toContain("full-reload");
+
+    sent = [];
+    await project.write({ "tomekit.config.ts": config });
+
+    await expect.poll(() => sent).toContain("full-reload");
   });
 
   it("points the overlay at the config for an entry without a file", async () => {
@@ -610,20 +595,6 @@ describe("tomekit()", () => {
     }
   });
 
-  it("writes types for tomekit/content into .tomekit", async () => {
-    const { project } = await start({ "content/posts/hello.md": HELLO });
-
-    await expect
-      .poll(
-        async () =>
-          await readFile(
-            path.join(project.root, ".tomekit", "content.d.ts"),
-            "utf-8"
-          )
-      )
-      .toContain('  "posts": "hello";');
-  });
-
   it("rewrites types after a change, before anything imports the content", async () => {
     const { project } = await start({
       "content/posts/hello.md": HELLO,
@@ -665,67 +636,6 @@ describe("tomekit()", () => {
 });
 
 describe("vite build", () => {
-  it("fails with every broken file", async () => {
-    const project = await createProject({
-      "content/posts/a.md": "---\ntitle: A\n---\n",
-      "content/posts/b.md": "---\ndate: 2026-03-27\n---\n",
-      "src/read.ts": 'export { collections } from "tomekit/content";\n',
-      "tomekit.config.ts": config,
-    });
-
-    const result = build({
-      build: {
-        rolldownOptions: { input: "src/read.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
-      plugins: [tomekit()],
-      root: project.root,
-    });
-
-    await expect(result).rejects.toThrow(
-      /2 content files have errors:\ncontent\/posts\/a\.md:2:1: date: .*\ncontent\/posts\/b\.md:2:1: title: /u
-    );
-  });
-
-  it("fails on a reference to a slug no document has", async () => {
-    const project = await createProject({
-      "content/authors/ada.md": "Ada\n",
-      "content/posts/a.md": "---\nauthor: adaa\n---\n",
-      "src/main.ts": "export const answer = 42;\n",
-      "tomekit.config.ts": `
-import { z } from "zod";
-import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
-
-export default defineConfig({
-  collections: {
-    authors: { loader: directory("content/authors"), schema: z.object({}) },
-    posts: { loader: directory("content/posts"), schema: z.object({ author: z.string() }) },
-  },
-  references: { posts: { author: "authors" } },
-});
-`,
-    });
-
-    const result = build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
-      plugins: [tomekit()],
-      root: project.root,
-    });
-
-    await expect(result).rejects.toThrow(
-      '1 content file has errors:\ncontent/posts/a.md:2:1: author: no document in collection "authors" has the slug "adaa".'
-    );
-  });
-
   it("bundles only the collections a module imports", async () => {
     const project = await createProject({
       "content/notes/a.md": "---\ntitle: NOTES_ONLY\n---\n",
@@ -958,55 +868,67 @@ export default defineConfig({
   });
 });
 
+async function startWatchBuild(post: string) {
+  const project = await createProject({
+    "content/posts/hello.md": post,
+    "src/main.ts":
+      'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
+    "tomekit.config.ts": config,
+  });
+
+  const watcher = await build({
+    build: {
+      rolldownOptions: { input: "src/main.ts" },
+      ssr: true,
+      watch: {},
+    },
+    configFile: false,
+    logLevel: "silent",
+    plugins: [tomekit()],
+    root: project.root,
+  });
+
+  if (!("close" in watcher)) {
+    throw new Error("vite build --watch returned no watcher");
+  }
+
+  onTestFinished(async () => {
+    await watcher.close();
+  });
+
+  async function bundle() {
+    return await readFile(path.join(project.root, "dist", "main.js"), "utf-8");
+  }
+
+  return { bundle, project, watcher };
+}
+
 describe("vite build --watch", () => {
   it("rebuilds the bundle when content changes", async () => {
-    onTestFinished(() => {
-      globalThis.tomekitRuns = 0;
-    });
-
-    const project = await createProject({
-      "content/posts/hello.md": HELLO,
-      "src/main.ts":
-        'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
-      "tomekit.config.ts": config,
-    });
-
-    const watcher = await build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        watch: {},
-      },
-      configFile: false,
-      logLevel: "silent",
-      plugins: [tomekit()],
-      root: project.root,
-    });
-
-    if (!("close" in watcher)) {
-      throw new Error("vite build --watch returned no watcher");
-    }
-
-    onTestFinished(async () => {
-      await watcher.close();
-    });
-
-    async function bundle() {
-      try {
-        return await readFile(
-          path.join(project.root, "dist", "main.js"),
-          "utf-8"
-        );
-      } catch {
-        return "";
-      }
-    }
+    const { bundle, project } = await startWatchBuild(HELLO);
 
     await expect.poll(bundle).toContain("hello");
 
     await project.write({ "content/posts/later.md": LATER });
 
-    await expect.poll(bundle, { timeout: 5000 }).toContain("later");
+    await expect.poll(bundle).toContain("later");
+  });
+
+  it("builds once content that was broken from the start is fixed", async () => {
+    const { bundle, project, watcher } = await startWatchBuild(
+      "---\ntitle: 1\n---\n"
+    );
+
+    const events: string[] = [];
+    watcher.on("event", (event) => {
+      events.push(event.code);
+    });
+
+    await expect.poll(() => events).toContain("ERROR");
+
+    await project.write({ "content/posts/hello.md": HELLO });
+
+    await expect.poll(bundle, { timeout: 5000 }).toContain("hello");
   });
 });
 

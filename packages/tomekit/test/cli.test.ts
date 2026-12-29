@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { run } from "../src/cli";
 import type { CliLogger } from "../src/cli";
+import { isObject } from "../src/kind";
 import { createProject, SOURCE } from "./project";
 
 const config = `
@@ -85,9 +86,6 @@ const HELLO = "---\ntitle: Hello\n---\n";
 
 async function setupCounting() {
   globalThis.tomekitTransforms = 0;
-  onTestFinished(() => {
-    globalThis.tomekitTransforms = 0;
-  });
 
   return await setup({
     "content/posts/hello.md": HELLO,
@@ -112,12 +110,10 @@ function recorder() {
 }
 
 async function setup(files: Record<string, string>) {
-  const project = await createProject({
+  return await createProject({
     "tomekit.config.ts": config,
     ...files,
   });
-
-  return project;
 }
 
 interface Posts {
@@ -125,16 +121,12 @@ interface Posts {
 }
 
 function hasPosts(module: unknown): module is { posts: Posts } {
-  // A module namespace has no prototype, so `instanceof Object` is false for it.
-  return "posts" in new Object(module);
+  return isObject(module) && "posts" in module;
 }
 
 // Evaluated by Node, not Vite, as a script outside the plugin would.
 async function importModule(root: string) {
-  const code = await readFile(
-    path.join(root, ".tomekit", "content.js"),
-    "utf-8"
-  );
+  const code = await builtCode(root);
 
   const module: unknown = await import(
     /* @vite-ignore */
@@ -241,7 +233,6 @@ async function startWatch(root: string, args: readonly string[] = []) {
 describe("tomekit watch", () => {
   it("rebuilds after a change made while its first build runs", async () => {
     onTestFinished(() => {
-      globalThis.tomekitGate = undefined;
       globalThis.tomekitStarted = undefined;
     });
 
@@ -311,19 +302,8 @@ describe("tomekit watch", () => {
 
   it("rebuilds the module after a file changes", async () => {
     const project = await setup({ "content/posts/hello.md": HELLO });
-    const { logger } = recorder();
-    const controller = new AbortController();
-    onTestFinished(() => {
-      controller.abort();
-    });
 
-    await expect(
-      run(["watch"], {
-        logger,
-        root: project.root,
-        signal: controller.signal,
-      })
-    ).resolves.toBe(0);
+    await expect(startWatch(project.root)).resolves.toBe(0);
 
     await expect
       .poll(async () => {
@@ -347,31 +327,17 @@ describe("tomekit watch", () => {
       });
 
       const snippet = path.join(project.root, "snippets/deep/hello.ts");
-      const { logger } = recorder();
-      const controller = new AbortController();
-      onTestFinished(() => {
-        controller.abort();
-      });
-
-      async function built() {
-        return await readFile(
-          path.join(project.root, ".tomekit", "content.js"),
-          "utf-8"
-        );
-      }
 
       // macOS starts a watcher asynchronously, so a write right after a rebuild's `watch` can go unseen.
       async function settled(text: string) {
-        await expect.poll(built, { timeout: 5000 }).toContain(text);
+        await expect
+          .poll(async () => await builtCode(project.root))
+          .toContain(text);
 
         await sleep(300);
       }
 
-      await run(["watch"], {
-        logger,
-        root: project.root,
-        signal: controller.signal,
-      });
+      await startWatch(project.root);
       await settled('"none"');
 
       await project.write({ "snippets/deep/hello.ts": "one" });

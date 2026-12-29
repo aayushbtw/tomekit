@@ -153,11 +153,18 @@ function Post() {
 Every post is known before the server starts, so every page can be rendered at build time. Let the crawler follow the links from the index page:
 
 ```ts title="vite.config.ts"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { tomekit } from "tomekit/vite";
+import { defineConfig } from "vite";
+
 export default defineConfig({
   plugins: [
     tomekit(),
     tanstackStart({ prerender: { crawlLinks: true, enabled: true } }),
+    viteReact(),
   ],
+  resolve: { tsconfigPaths: true },
 });
 ```
 
