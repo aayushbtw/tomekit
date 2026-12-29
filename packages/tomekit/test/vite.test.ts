@@ -270,6 +270,13 @@ async function start(
   return { messages, project, server };
 }
 
+/** The file watchers that keep this process from exiting. */
+function openWatchers() {
+  return process
+    .getActiveResourcesInfo()
+    .filter((name) => name === "FSEventWrap");
+}
+
 const temporaryFolders = `
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -391,6 +398,100 @@ describe("tomekit()", () => {
       })
       .toBe("Later");
     expect(globalThis.tomekitRuns).toBe(2);
+  });
+
+  it("watches a folder the config adds after a restart that reuses the plugin", async () => {
+    const { project, server: dev } = await start({
+      "content/notes/note.md": HELLO,
+      "content/posts/hello.md": HELLO,
+    });
+
+    await dev.restart();
+    await loadPosts(dev);
+    await sleep(300);
+
+    // Written once: a rebuild for a second write could pick up the edit below, watched or not.
+    await project.write({
+      "tomekit.config.ts": config.replace("content/posts", "content/notes"),
+    });
+
+    await expect
+      .poll(async () => {
+        const posts = await loadPosts(dev);
+
+        return posts.get("note")?.metadata.title;
+      })
+      .toBe("Hello");
+
+    await sleep(300);
+
+    await expect
+      .poll(async () => {
+        await project.write({ "content/notes/note.md": LATER });
+        const posts = await loadPosts(dev);
+
+        return posts.get("note")?.metadata.title;
+      })
+      .toBe("Later");
+  });
+
+  it("leaves no file watcher open once it closes after restarts that reuse the plugin", async () => {
+    const before = openWatchers();
+
+    const { server: dev } = await start({ "content/posts/hello.md": HELLO });
+
+    await loadPosts(dev);
+
+    expect(openWatchers().length).toBeGreaterThan(before.length);
+
+    await dev.restart();
+    await dev.restart();
+    await dev.close();
+
+    expect(openWatchers()).toStrictEqual(before);
+  });
+
+  it("reloads each of two servers that share the plugin, as Nuxt's client and SSR servers do", async () => {
+    const { project, server: client } = await start({
+      "content/posts/hello.md": HELLO,
+    });
+
+    const ssr = await createServer({
+      configFile: false,
+      logLevel: "silent",
+      plugins: client.config.plugins.filter(({ name }) => name === "tomekit"),
+      root: project.root,
+      server: { hmr: false, middlewareMode: true, watch: null },
+    });
+
+    onTestFinished(async () => {
+      await ssr.close();
+    });
+
+    const reloaded = new Set<ViteDevServer>();
+
+    for (const dev of [client, ssr]) {
+      dev.environments.client.hot.send = () => {
+        reloaded.add(dev);
+      };
+
+      // oxlint-disable-next-line no-await-in-loop -- In the order they started.
+      await loadPosts(dev);
+    }
+
+    let edits = 0;
+
+    await expect
+      .poll(async () => {
+        edits += 1;
+
+        await project.write({
+          "content/posts/hello.md": `---\ntitle: Edit ${edits}\n---\n`,
+        });
+
+        return reloaded.size;
+      })
+      .toBe(2);
   });
 
   it("leaves an edit that keeps the module the same to the bundler, without a full reload", async () => {
