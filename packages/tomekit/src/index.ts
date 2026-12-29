@@ -111,13 +111,14 @@ interface Entry<TFile extends FileInfo | undefined = FileInfo | undefined> {
 interface LoadContext {
   /** The name of the collection, eg `posts`. */
   collection: string;
-  /** Whether the Vite dev server is running, as opposed to a build. */
+  /** Whether content is built for the Vite dev server or `tomekit watch`, as opposed to a build. */
   dev: boolean;
   /** The project root, as an absolute path. */
   root: string;
   /**
-   * Reruns `load` in dev when a file matching these globs changes. Patterns
-   * are relative to the project root; start one with `!` to leave files out.
+   * Reruns `load` in dev, `vite build --watch` and `tomekit watch` when a file
+   * matching these globs changes. Patterns are relative to the project root;
+   * start one with `!` to leave files out.
    * A `!` pattern only leaves out files from the same call, so loaders that
    * call each other's `load` keep their own globs. Without a call, `load`
    * reruns only when the config changes.
@@ -200,7 +201,11 @@ interface LoadResult<
  * ```
  */
 interface Loader<TFile extends FileInfo | undefined = FileInfo | undefined> {
-  /** Runs on every build, and in dev again when the config or a file it watches changes. Throwing fails the whole collection. */
+  /**
+   * Runs on every build. In dev, `vite build --watch` and `tomekit watch`, it
+   * runs again when the config or a file it watches changes. Throwing fails
+   * the whole collection.
+   */
   load: (
     context: LoadContext
   ) => LoadResult<TFile> | PromiseLike<LoadResult<TFile>>;
@@ -211,7 +216,7 @@ interface TransformContext<TName extends string = string> {
   /** The name of the collection, eg `posts`. */
   collection: TName;
   /**
-   * Whether the Vite dev server is running, as opposed to a build.
+   * Whether content is built for the Vite dev server or `tomekit watch`, as opposed to a build.
    *
    * @example
    * ```ts
