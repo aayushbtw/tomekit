@@ -16,6 +16,7 @@ One word per concept, used everywhere that concept appears: code, generated type
 | A YAML or JSON file whose whole content is metadata with an empty body | **data file** | `directory()` (`.yaml`, `.yml`, `.json`), `file()` |
 | One document as a loader returns it, before the schema | **entry** | `Entry`, `LoadResult.entries`, `collections.get("x").get("y")` in errors for an entry without a file |
 | Whether content rebuilds on change for development (the Vite dev server or `tomekit watch`), as opposed to a build | **dev** | `LoadContext.dev`, `TransformContext.dev` |
+| What `loadCollection` passes on unchanged for all of a collection's entries: `dev`, `profile`, `readFiles` and `root`. Not a **context**, which a loader or transform receives | **shared** | `SharedByEntries` in `collection.ts` |
 | Building content before a Node or Bun process runs, and pointing `tomekit/content` at the result | **register** | `tomekit/register`, `node --import tomekit/register` |
 | A document before `transform`: `body` is the raw text, `metadata` the schema's output | **source** | `transform(source)`, `Source<TMetadata>` |
 | A reference to a module in a document's body, eg a compiled MDX file, imported on demand. The document holds its path | **module** | `fileModule()`, `valueModule()`, `textModule()`, `FileModule`, `Module<TExports>`, `importModule`, `tomekit/content-modules` |

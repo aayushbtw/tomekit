@@ -112,6 +112,14 @@ type EntryResult =
   | { document: BuiltDocument; errors?: undefined }
   | { errors: ContentError[] };
 
+/** Passed on unchanged from `loadCollection` to `transformSource`, one object for all entries. */
+interface SharedByEntries {
+  dev: boolean;
+  profile: Profile | undefined;
+  readFiles: Set<string>;
+  root: string;
+}
+
 const stableEntryHashes = new WeakMap<Entry, string>();
 
 function skip(reason?: string): Skipped {
@@ -534,17 +542,7 @@ async function transformSource(
   name: string,
   collection: CollectionConfig,
   source: Source<object>,
-  {
-    dev,
-    profile,
-    readFiles,
-    root,
-  }: {
-    dev: boolean;
-    profile?: Profile;
-    readFiles: Set<string>;
-    root: string;
-  }
+  { dev, profile, readFiles, root }: SharedByEntries
 ): Promise<Transformed> {
   profile?.run("transform");
   const recorded = new Map<string, FileRead>();
@@ -645,24 +643,18 @@ async function buildEntry(
   {
     broken,
     cache,
-    dev,
     entryHash,
     locate,
     metadata,
-    profile,
-    readFiles,
-    root,
+    shared,
     subject,
   }: {
     broken: boolean;
     cache: EntryCache | undefined;
-    dev: boolean;
     entryHash: string | undefined;
     locate: Locate | undefined;
     metadata: ContentValue;
-    profile: Profile | undefined;
-    readFiles: Set<string>;
-    root: string;
+    shared: SharedByEntries;
     subject: ContentSubject;
   }
 ): Promise<EntryResult> {
@@ -670,7 +662,7 @@ async function buildEntry(
 
   try {
     validated = await timed(
-      profile,
+      shared.profile,
       "validate",
       async () => await validate(entry, metadata, collection.schema, locate)
     );
@@ -693,12 +685,7 @@ async function buildEntry(
   let transformed: Transformed;
 
   try {
-    transformed = await transformSource(name, collection, source, {
-      dev,
-      profile,
-      readFiles,
-      root,
-    });
+    transformed = await transformSource(name, collection, source, shared);
   } catch (error) {
     return failure(subject, error, imagePosition(error, metadata, locate));
   }
@@ -725,23 +712,18 @@ async function loadEntry(
   {
     broken,
     cache,
-    dev,
     hashes,
-    profile,
-    readFiles,
-    root,
+    shared,
     stable,
   }: {
     broken: boolean;
     cache?: EntryCache;
-    dev: boolean;
     hashes: FileHashes;
-    profile?: Profile;
-    readFiles: Set<string>;
-    root: string;
+    shared: SharedByEntries;
     stable: boolean;
   }
 ): Promise<EntryResult> {
+  const { profile, readFiles, root } = shared;
   const file = entry.file?.path;
   const subject = { collection: name, file, slug: entry.slug };
 
@@ -836,13 +818,10 @@ async function loadEntry(
   return await buildEntry(name, collection, entry, {
     broken,
     cache,
-    dev,
     entryHash,
     locate,
     metadata,
-    profile,
-    readFiles,
-    root,
+    shared,
     subject,
   });
 }
@@ -892,6 +871,20 @@ async function loadCollection(
     onWatch?.(group);
   }
 
+  function failed(message: string, options?: ErrorOptions): CollectionResult {
+    return {
+      broken: new Set(),
+      cacheChanged: false,
+      documents: [],
+      errors: [new ContentError({ collection: name }, { message }, options)],
+      failed: true,
+      readFiles,
+      skipped: new Map(),
+      warnings: [],
+      watched,
+    };
+  }
+
   try {
     const context: LoadContext = { collection: name, dev, root, watch };
 
@@ -906,45 +899,13 @@ async function loadCollection(
 
     loaded = await collection.loader.load(context);
   } catch (error) {
-    return {
-      broken: new Set(),
-      cacheChanged: false,
-      documents: [],
-      errors: [
-        new ContentError(
-          { collection: name },
-          { message: `the loader failed: ${messageOf(error)}` },
-          { cause: error }
-        ),
-      ],
-      failed: true,
-      readFiles,
-      skipped: new Map(),
-      warnings: [],
-      watched,
-    };
+    return failed(`the loader failed: ${messageOf(error)}`, { cause: error });
   }
 
   if (!isLoadResult(loaded)) {
-    return {
-      broken: new Set(),
-      cacheChanged: false,
-      documents: [],
-      errors: [
-        new ContentError(
-          { collection: name },
-          {
-            message:
-              "the loader's `load` must return an object with an `entries` array, eg `{ entries: [] }`",
-          }
-        ),
-      ],
-      failed: true,
-      readFiles,
-      skipped: new Map(),
-      warnings: [],
-      watched,
-    };
+    return failed(
+      "the loader's `load` must return an object with an `entries` array, eg `{ entries: [] }`"
+    );
   }
 
   const issues = loaded.issues ?? [];
@@ -963,6 +924,7 @@ async function loadCollection(
 
   const before = new Map(cache);
   const stable = hasStableEntries(collection.loader.load);
+  const shared = { dev, profile, readFiles, root };
 
   const results = await Promise.all(
     loaded.entries.map(async (entry, index): Promise<EntryResult> => {
@@ -980,11 +942,8 @@ async function loadCollection(
       return await loadEntry(name, collection, entry, {
         broken: reported.has(key),
         cache,
-        dev,
         hashes,
-        profile,
-        readFiles,
-        root,
+        shared,
         stable,
       });
     })
