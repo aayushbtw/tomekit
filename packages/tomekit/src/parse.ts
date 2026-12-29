@@ -77,13 +77,36 @@ interface ParseResult {
   issues: Issue[];
 }
 
-function position(text: string, offset: number): Position {
-  const before = text.slice(0, offset);
+/** The offset each line starts at, found as far as the last lookup needed. */
+interface Lines {
+  /** The first line start not in `starts`, or 0 when there are no more. */
+  next: number;
+  starts: number[];
+}
 
-  return {
-    column: offset - before.lastIndexOf("\n"),
-    line: before.split("\n").length,
-  };
+/** The index of the line `offset` is on. */
+function lineAt(text: string, lines: Lines, offset: number): number {
+  const { starts } = lines;
+
+  while (lines.next > 0 && lines.next <= offset) {
+    starts.push(lines.next);
+    lines.next = text.indexOf("\n", lines.next) + 1;
+  }
+
+  let line = 0;
+  let end = starts.length;
+
+  while (end - line > 1) {
+    const middle = Math.floor((line + end) / 2);
+
+    if ((starts[middle] ?? 0) <= offset) {
+      line = middle;
+    } else {
+      end = middle;
+    }
+  }
+
+  return line;
 }
 
 function isSlug(value: unknown): value is string {
@@ -143,62 +166,95 @@ function startOf(events: readonly Event[], index: number): number | undefined {
   }
 }
 
-/** The index of the value for `key` in the mapping whose event is at `index`, and of its key. */
-function pairOf(
-  events: readonly Event[],
-  source: string,
+/** The children of a mapping or sequence, found as far as the last lookup needed. */
+interface Children<Found> {
+  found: Found;
+  /** The index of the first event not looked at yet. */
+  next: number;
+}
+
+/** A file's YAML events, and the children found so far, by the index of the mapping or sequence they are in. */
+interface EventIndex {
+  events: readonly Event[];
+  items: Map<number, Children<number[]>>;
+  keys: Map<number, Children<Map<string, number>>>;
+  source: string;
+}
+
+/** The index of the scalar key `key` in the mapping whose event is at `index`. Its value is the next event. */
+function keyOf(
+  { events, keys, source }: EventIndex,
   index: number,
   key: string
-): { key: number; value: number } | undefined {
-  let next = index + 1;
+): number | undefined {
+  const children: Children<Map<string, number>> = keys.get(index) ?? {
+    found: new Map(),
+    next: index + 1,
+  };
 
-  while (next < events.length && events[next]?.type !== EVENT_ID.POP) {
-    const event = events[next];
-    const value = skipNode(events, next);
+  const { found } = children;
 
-    if (
-      event?.type === EVENT_ID.SCALAR &&
-      getScalarValue(source, event) === key
-    ) {
-      return { key: next, value };
+  keys.set(index, children);
+
+  while (!found.has(key)) {
+    const event = events[children.next];
+
+    if (event === undefined || event.type === EVENT_ID.POP) {
+      return undefined;
     }
 
-    next = skipNode(events, value);
+    if (event.type === EVENT_ID.SCALAR) {
+      const name = getScalarValue(source, event);
+
+      if (!found.has(name)) {
+        found.set(name, children.next);
+      }
+    }
+
+    children.next = skipNode(events, skipNode(events, children.next));
   }
 
-  return undefined;
+  return found.get(key);
 }
 
 /** The index of item `key` in the sequence whose event is at `index`. */
 function itemOf(
-  events: readonly Event[],
+  { events, items }: EventIndex,
   index: number,
   key: string
 ): number | undefined {
   const target = Number(key);
-  let next = index + 1;
 
-  for (let item = 0; next < events.length; item += 1) {
-    if (events[next]?.type === EVENT_ID.POP) {
+  const children: Children<number[]> = items.get(index) ?? {
+    found: [],
+    next: index + 1,
+  };
+
+  const { found } = children;
+
+  items.set(index, children);
+
+  while (found.length <= target) {
+    const event = events[children.next];
+
+    if (event === undefined || event.type === EVENT_ID.POP) {
       return undefined;
     }
 
-    if (item === target) {
-      return next;
-    }
-
-    next = skipNode(events, next);
+    found.push(children.next);
+    children.next = skipNode(events, children.next);
   }
 
-  return undefined;
+  return found[target];
 }
 
 /** The offset of the key or item at `keys`, as deep as the frontmatter goes. */
 function offsetOf(
-  events: readonly Event[],
-  source: string,
+  eventIndex: EventIndex,
   keys: readonly string[]
 ): number | undefined {
+  const { events } = eventIndex;
+
   // The first event opens the document; its content is the next one.
   let index = 1;
   let offset = startOf(events, index);
@@ -207,16 +263,16 @@ function offsetOf(
     const type = events[index]?.type;
 
     if (type === EVENT_ID.MAPPING) {
-      const pair = pairOf(events, source, index, key);
+      const found = keyOf(eventIndex, index, key);
 
-      if (pair === undefined) {
+      if (found === undefined) {
         break;
       }
 
-      offset = startOf(events, pair.key);
-      index = pair.value;
+      offset = startOf(events, found);
+      index = found + 1;
     } else if (type === EVENT_ID.SEQUENCE) {
-      const item = itemOf(events, index, key);
+      const item = itemOf(eventIndex, index, key);
 
       if (item === undefined) {
         break;
@@ -236,7 +292,8 @@ function offsetOf(
 class YamlLocator {
   readonly #firstLine: number;
   readonly #yaml: string;
-  #events: Event[] | undefined;
+  #index: EventIndex | undefined;
+  #lines: Lines | undefined;
 
   constructor(yaml: string, firstLine: number) {
     this.#yaml = yaml;
@@ -248,15 +305,30 @@ class YamlLocator {
       return { column: 1, line: 1 };
     }
 
-    const { column, line } = position(this.#yaml, offset);
+    this.#lines ??= { next: this.#yaml.indexOf("\n") + 1, starts: [0] };
 
-    return { column, line: line + this.#firstLine - 1 };
+    const line = lineAt(
+      this.#yaml,
+      this.#lines,
+      // js-yaml gives an empty node the offset -1, counted here from the end of the text.
+      offset < 0 ? this.#yaml.length + offset : offset
+    );
+
+    return {
+      column: offset - (this.#lines.starts[line] ?? 0) + 1,
+      line: line + this.#firstLine,
+    };
   }
 
   locate(keys: readonly string[]): Position {
-    this.#events ??= parseEvents(this.#yaml, {});
+    this.#index ??= {
+      events: parseEvents(this.#yaml, {}),
+      items: new Map(),
+      keys: new Map(),
+      source: this.#yaml,
+    };
 
-    return this.at(offsetOf(this.#events, this.#yaml, keys));
+    return this.at(offsetOf(this.#index, keys));
   }
 }
 
