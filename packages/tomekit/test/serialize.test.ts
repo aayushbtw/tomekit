@@ -16,10 +16,6 @@ async function evaluate(code: string): Promise<ContentValue> {
     `data:text/javascript,export default ${encodeURIComponent(code)}`
   );
 
-  if (module === null || module === undefined) {
-    throw new Error("the serialized module did not load");
-  }
-
   const exported: unknown = Object.getOwnPropertyDescriptor(
     module,
     "default"

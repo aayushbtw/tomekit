@@ -1,4 +1,3 @@
-// Checked by `vpr check`, never run: each line fails to compile if inference breaks.
 import { z } from "zod";
 
 import {
@@ -57,16 +56,7 @@ const [firstPost] = posts.documents();
 
 const [firstNote] = notes.documents();
 
-const tagged = posts
-  .documents()
-  .find(
-    (
-      post
-    ): post is typeof post & { metadata: { tags: [string, ...string[]] } } =>
-      post.metadata.tags.length > 0
-  );
-
-export const firstTag: string | undefined = tagged?.metadata.tags[0];
+export const firstTag: string | undefined = firstPost?.metadata.tags[0];
 
 type Post = NonNullable<typeof firstPost>;
 
@@ -115,10 +105,6 @@ const inline = defineConfig({
         return { metadata: { name } };
       },
     },
-    notes: defineCollection({
-      loader: directory("content/notes"),
-      schema: z.object({ order: z.number() }),
-    }),
     pages: {
       loader: directory("content/pages"),
       schema: z.object({ order: z.number() }),

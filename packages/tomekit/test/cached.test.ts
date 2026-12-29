@@ -54,9 +54,6 @@ function runs() {
 
 async function createApp(files: Record<string, string> = {}) {
   globalThis.cachedRuns = 0;
-  onTestFinished(() => {
-    globalThis.cachedRuns = 0;
-  });
 
   return await createProject({
     "content/a.mdx": "# a\n",
@@ -377,14 +374,11 @@ describe("cached() in dev", () => {
     second.watcher.emit("change", path.join(project.root, "content/a.mdx"));
 
     await expect
-      .poll(
-        async () => {
-          const result = await second.environments.client.transformRequest(id);
+      .poll(async () => {
+        const result = await second.environments.client.transformRequest(id);
 
-          return result?.code;
-        },
-        { timeout: 5000 }
-      )
+        return result?.code;
+      })
       .toContain("# A, EDITED");
     expect(runs()).toBe(3);
   });

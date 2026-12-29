@@ -88,7 +88,6 @@ async function typecheck(usage: string, configFile = "tomekit.config.ts") {
     server: { hmr: false, middlewareMode: true },
   });
 
-  await server.pluginContainer.buildStart({});
   await server.close();
 
   // Assertions match `file(line,col)`; FORCE_COLOR switches tsc to pretty output, and only the CLI flag overrides it.

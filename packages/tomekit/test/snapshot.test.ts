@@ -32,6 +32,13 @@ export default defineConfig({
 });
 `;
 
+function matching(files: string | string[]) {
+  return config.replace(
+    '"content/posts"',
+    `"content/posts", { files: ${JSON.stringify(files)} }`
+  );
+}
+
 const custom = `
 import { z } from "zod";
 import { defineConfig } from ${JSON.stringify(SOURCE)};
@@ -103,8 +110,6 @@ async function createSnapshotProject(
   files: Record<string, string | Uint8Array> = {}
 ) {
   onTestFinished(() => {
-    globalThis.tomekitImports = 0;
-    globalThis.tomekitLoads = 0;
     globalThis.tomekitRewrite = false;
     vi.unstubAllEnvs();
   });
@@ -343,10 +348,7 @@ describe("the snapshot in .tomekit", () => {
     async (pattern) => {
       const { root, write } = await createSnapshotProject({
         "content/posts/.drafts/old.md": "---\ntitle: Old\n---\n",
-        "tomekit.config.ts": config.replace(
-          '"content/posts"',
-          `"content/posts", { files: ["*.md", ${JSON.stringify(pattern)}] }`
-        ),
+        "tomekit.config.ts": matching(["*.md", pattern]),
       });
 
       await build(root);
@@ -364,10 +366,7 @@ describe("the snapshot in .tomekit", () => {
   it("rebuilds after editing a nested file in a dot folder an extglob names", async () => {
     const { root, write } = await createSnapshotProject({
       "content/posts/.drafts/nested/hidden.md": "---\ntitle: Old\n---\n",
-      "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        `"content/posts", { files: "@(.drafts|published)/**/*.md" }`
-      ),
+      "tomekit.config.ts": matching("@(.drafts|published)/**/*.md"),
     });
 
     await record(root);
@@ -384,10 +383,7 @@ describe("the snapshot in .tomekit", () => {
   it("never replays stale output after editing a file under a `!`-excluded folder", async () => {
     const { root, write } = await createSnapshotProject({
       "content/posts/drafts/nested/deep.md": "---\ntitle: Old\n---\n",
-      "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        `"content/posts", { files: ["**/*.md", "!drafts/*"] }`
-      ),
+      "tomekit.config.ts": matching(["**/*.md", "!drafts/*"]),
     });
 
     await record(root);
@@ -407,10 +403,7 @@ describe("the snapshot in .tomekit", () => {
     });
 
     await write({
-      "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        `"content/posts", { files: ${JSON.stringify(path.join(root, "shared/*.md"))} }`
-      ),
+      "tomekit.config.ts": matching(path.join(root, "shared/*.md")),
     });
     await wait(50);
     await build(root);
@@ -425,10 +418,7 @@ describe("the snapshot in .tomekit", () => {
   it("rebuilds after adding a folder a pattern with `..` goes through", async () => {
     const { root } = await createSnapshotProject({
       "content/secret/note.md": "---\ntitle: Secret\n---\n",
-      "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        `"content/posts", { files: "*/../../secret/*.md" }`
-      ),
+      "tomekit.config.ts": matching("*/../../secret/*.md"),
     });
 
     await build(root);
@@ -443,10 +433,7 @@ describe("the snapshot in .tomekit", () => {
   it("warns with the current file count after adding a file no pattern matches", async () => {
     const { root, write } = await createSnapshotProject({
       "content/posts/other/a.txt": "a",
-      "tomekit.config.ts": config.replace(
-        '"content/posts"',
-        '"content/posts", { files: "drafts/*.md" }'
-      ),
+      "tomekit.config.ts": matching("drafts/*.md"),
     });
 
     await build(root);
