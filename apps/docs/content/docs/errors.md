@@ -34,7 +34,7 @@ posts: no files in "content/posts" match "**/*.md", but it has 12 other files, s
 
 ## Config errors
 
-A config that can't be used fails `vite build`. The dev server logs it and keeps running, but `tomekit/content` fails to load until you fix the config, which reloads the page:
+A config that can't be used fails `vite build`. The dev server logs it and keeps running, but `tomekit/content` fails to load until you fix the config, or the broken file it imports, which reloads the page:
 
 - `ConfigLoadError`: importing `tomekit.config.ts` threw, eg on a syntax error
 - `MissingDefaultExportError`: the file doesn't `export default defineConfig(...)`

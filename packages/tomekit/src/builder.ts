@@ -74,6 +74,13 @@ interface Build {
   warnings: string[];
 }
 
+interface ImportedConfig {
+  config: Config;
+  dependencies: string[];
+  /** What cached results depend on besides their entries, from `cacheKey`. `undefined` without a lockfile, or when a file changed since the import read it. */
+  key: string | undefined;
+}
+
 /** The snapshot a build records once it's done, when its builder doesn't rebuild. */
 interface SnapshotStart {
   cleared: Promise<boolean>;
@@ -144,6 +151,14 @@ async function isDirectory(folder: string): Promise<boolean> {
     const stats = await stat(folder);
 
     return stats.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function hasContents(file: string, contents: Buffer): Promise<boolean> {
+  try {
+    return contents.equals(await readFile(file));
   } catch {
     return false;
   }
@@ -230,13 +245,11 @@ function isConfig(value: unknown): value is Config {
  */
 class ContentBuilder {
   readonly #options: BuilderOptions;
-  #config: Promise<Config> | undefined;
-  // Kept after a failed import, so fixing a dependency of the config still reloads.
+  #config: Promise<ImportedConfig> | undefined;
+  // Filled as the import reads each file and kept when it fails, so fixing a dependency of the config still reloads.
   #dependencies: string[] = [];
   // Once per builder: a process never reloads an installed package, so the code it runs stays the one this key describes.
   #codeKey: Promise<string | undefined> | undefined;
-  /** What cached results depend on besides their entries, from `cacheKey`. Reset with the config. */
-  #cacheKey: Promise<string | undefined> | undefined;
   /** Each collection's cache, read from disk once per key. */
   readonly #caches = new Map<string, Promise<EntryCache>>();
   /** Each collection's last result, reused until a file it watches or the config changes. */
@@ -326,7 +339,6 @@ class ContentBuilder {
 
     if (file === configPath || this.#dependencies.includes(file)) {
       this.#config = undefined;
-      this.#cacheKey = undefined;
       this.#caches.clear();
       this.#results.clear();
     } else {
@@ -378,46 +390,86 @@ class ContentBuilder {
     this.#options.onWatch?.(this.watchTargets);
   }
 
-  async #importConfig(): Promise<Config> {
+  async #importConfig(): Promise<ImportedConfig> {
     const { configPath, rebuilds, root } = this.#options;
     // Needs no config, so it runs while the config imports.
     this.#codeKey ??= codeKey(root);
     const name = path.relative(root, configPath);
     const envReads = this.#envReads;
+    const sources = new Map<string, Buffer>();
     let result: Awaited<ReturnType<typeof runnerImport<{ default?: unknown }>>>;
 
     try {
       result = await runnerImport<{ default?: unknown }>(configPath, {
         configFile: false,
         logLevel: "error",
-        // After Vite's `loadEnv`, which reads every variable.
-        plugins: rebuilds
-          ? []
-          : [
-              {
-                configResolved() {
-                  envReads.start();
-                },
-                name: "tomekit:env-reads",
-              },
-            ],
+        plugins: [
+          {
+            // After Vite's `loadEnv`, which reads every variable.
+            configResolved() {
+              if (!rebuilds) {
+                envReads.start();
+              }
+            },
+            enforce: "pre",
+            // Runs before Vite reads the file, so contents that still match after the import are what it imported.
+            load: async (id) => {
+              const [file = id] = id.split("?");
+
+              if (path.isAbsolute(file)) {
+                this.#addDependency(path.resolve(file));
+
+                try {
+                  sources.set(file, await readFile(file));
+                } catch {
+                  // Left to Vite, whose error names the file that imports it.
+                }
+              }
+            },
+            name: "tomekit:config-files",
+          },
+        ],
         root,
       });
     } catch (error) {
       throw new ConfigLoadError(name, error);
     }
 
-    this.#dependencies = result.dependencies.map((file) =>
-      path.resolve(root, file)
-    );
-    this.#notifyWatch();
     const config = result.module.default;
 
     if (!isConfig(config)) {
       throw new MissingDefaultExportError(name);
     }
 
-    return config;
+    const dependencies = result.dependencies.map((file) =>
+      path.resolve(root, file)
+    );
+
+    const code = await this.#codeKey;
+
+    const key =
+      code === undefined
+        ? undefined
+        : await cacheKey(code, root, [configPath, ...dependencies]);
+
+    const unchanged = await Promise.all(
+      [...sources].map(
+        async ([file, contents]) => await hasContents(file, contents)
+      )
+    );
+
+    return {
+      config,
+      dependencies,
+      key: unchanged.every(Boolean) ? key : undefined,
+    };
+  }
+
+  #addDependency(file: string) {
+    if (!this.#dependencies.includes(file)) {
+      this.#dependencies = [...this.#dependencies, file];
+      this.#notifyWatch();
+    }
   }
 
   async #replayOrRun(): Promise<Build> {
@@ -463,12 +515,13 @@ class ContentBuilder {
     snapshot: SnapshotStart | undefined
   ): Promise<Build> {
     const { configPath, dev, rebuilds, root } = this.#options;
+    const version = this.#version;
     this.#config ??= this.#importConfig();
     const imported = this.#config;
-    let config: Config;
+    let ready: ImportedConfig;
 
     try {
-      config = await imported;
+      ready = await imported;
     } catch (error) {
       if (this.#config === imported) {
         this.#config = undefined;
@@ -477,15 +530,21 @@ class ContentBuilder {
       throw error;
     }
 
+    // Stops here, so the build after the change shares no cache with the config it replaced.
+    if (this.#version !== version) {
+      return await this.#currentBuild();
+    }
+
+    const { config, dependencies, key } = ready;
+    this.#dependencies = dependencies;
+    this.#notifyWatch();
     const issues = configIssues(config);
 
     if (issues.length > 0) {
       throw new InvalidConfigError(path.relative(root, configPath), issues);
     }
 
-    const key = await this.#currentKey();
     profile?.lap("config");
-    const version = this.#version;
 
     const loaded = await Promise.all(
       Object.entries(config.collections).map(async ([name, collection]) => {
@@ -797,21 +856,6 @@ class ContentBuilder {
 
   #snapshotFile(): string {
     return path.join(this.#options.root, OUTPUT, "cache", "snapshot.json");
-  }
-
-  /** `cacheKey` for the imported config, computed once per config. */
-  async #currentKey(): Promise<string | undefined> {
-    const { configPath, root } = this.#options;
-
-    this.#cacheKey ??= (async () => {
-      const code = await this.#codeKey;
-
-      return code === undefined
-        ? undefined
-        : await cacheKey(code, root, [configPath, ...this.#dependencies]);
-    })();
-
-    return await this.#cacheKey;
   }
 
   /** Dev and builds keep separate files, since `dev` can change what a transform returns. */
