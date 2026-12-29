@@ -892,6 +892,20 @@ async function loadCollection(
     onWatch?.(group);
   }
 
+  function failed(message: string, options?: ErrorOptions): CollectionResult {
+    return {
+      broken: new Set(),
+      cacheChanged: false,
+      documents: [],
+      errors: [new ContentError({ collection: name }, { message }, options)],
+      failed: true,
+      readFiles,
+      skipped: new Map(),
+      warnings: [],
+      watched,
+    };
+  }
+
   try {
     const context: LoadContext = { collection: name, dev, root, watch };
 
@@ -906,45 +920,13 @@ async function loadCollection(
 
     loaded = await collection.loader.load(context);
   } catch (error) {
-    return {
-      broken: new Set(),
-      cacheChanged: false,
-      documents: [],
-      errors: [
-        new ContentError(
-          { collection: name },
-          { message: `the loader failed: ${messageOf(error)}` },
-          { cause: error }
-        ),
-      ],
-      failed: true,
-      readFiles,
-      skipped: new Map(),
-      warnings: [],
-      watched,
-    };
+    return failed(`the loader failed: ${messageOf(error)}`, { cause: error });
   }
 
   if (!isLoadResult(loaded)) {
-    return {
-      broken: new Set(),
-      cacheChanged: false,
-      documents: [],
-      errors: [
-        new ContentError(
-          { collection: name },
-          {
-            message:
-              "the loader's `load` must return an object with an `entries` array, eg `{ entries: [] }`",
-          }
-        ),
-      ],
-      failed: true,
-      readFiles,
-      skipped: new Map(),
-      warnings: [],
-      watched,
-    };
+    return failed(
+      "the loader's `load` must return an object with an `entries` array, eg `{ entries: [] }`"
+    );
   }
 
   const issues = loaded.issues ?? [];
