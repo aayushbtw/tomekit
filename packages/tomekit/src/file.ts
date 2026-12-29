@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { isMissing, markBuiltIn } from "./directory";
+import { escapeGlob, isMissing, markBuiltIn } from "./directory";
 import type { FileInfo, Loader, LoadIssue, LoadResult } from "./index";
 import { formatOf, parse, parseEntries } from "./parse";
 
@@ -72,7 +72,7 @@ function file(
 ): Loader<FileInfo> {
   const loader: Loader<FileInfo> = {
     async load({ collection, root, watch }): Promise<LoadResult<FileInfo>> {
-      watch(filePath);
+      watch(escapeGlob(filePath));
 
       const absolute = path.resolve(root, filePath);
       const relative = path.relative(root, absolute);

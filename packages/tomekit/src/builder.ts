@@ -14,7 +14,7 @@ import type {
   WatchGroup,
 } from "./collection";
 import { configIssues } from "./config";
-import { isReplayable } from "./directory";
+import { GLOB_ESCAPE, isReplayable } from "./directory";
 import { moduleKey } from "./document";
 import {
   ConfigLoadError,
@@ -115,13 +115,15 @@ const GLOB_CHARACTER = /[*?[{(]/u;
 
 /** The part of a glob pattern before its first wildcard, eg `content/posts` for `content/posts/**\/*.md`. */
 function globBase(pattern: string): string {
-  const segments = pattern.split("/");
+  const segments = pattern.split(path.sep);
 
   const wildcard = segments.findIndex((segment) =>
-    GLOB_CHARACTER.test(segment)
+    GLOB_CHARACTER.test(segment.replaceAll(GLOB_ESCAPE, ""))
   );
 
-  return (wildcard === -1 ? segments : segments.slice(0, wildcard)).join("/");
+  return (wildcard === -1 ? segments : segments.slice(0, wildcard))
+    .join(path.sep)
+    .replaceAll(GLOB_ESCAPE, "$<character>$<brace>$<bang>");
 }
 
 function isGlobBaseOrAbove(folder: string, pattern: string): boolean {
