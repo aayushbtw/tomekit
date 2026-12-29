@@ -646,10 +646,8 @@ type InferredCollections<
  * });
  * ```
  */
-// Two mapped types so schemas are inferred before each `transform` is
-// contextually typed; one mapped type loses the output types. `TSchemas` is
-// unconstrained and `schema` checked on its own, so a schema that does not
-// produce an object is reported on `schema` instead of breaking inference.
+// Separate mapped types, so schemas are inferred before each `transform` is contextually typed; one mapped type loses the output types.
+// `TSchemas` allows any output and `ObjectSchema` checks it, so a schema that does not produce an object is reported on `schema` instead of breaking inference.
 function defineConfig<
   TSchemas extends Record<string, StandardSchema>,
   // Unconstrained: a constraint here makes inference fall back to it and lose each transform's output type.

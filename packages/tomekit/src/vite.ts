@@ -206,8 +206,7 @@ function tomekit({
   return {
     api,
 
-    // Loads content up front, so types exist and errors show before anything
-    // imports it. A build fails here; dev logs the error and keeps serving.
+    // Loads content up front, so types exist and errors show before anything imports it.
     async buildStart() {
       if (server !== undefined) {
         await rebuild();

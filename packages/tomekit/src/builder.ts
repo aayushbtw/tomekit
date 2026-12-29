@@ -779,7 +779,6 @@ class ContentBuilder {
       return undefined;
     }
 
-    // Only a cache: a snapshot that isn't saved means the next build runs in full.
     try {
       return await snapshotInputs({
         documentFiles,
@@ -950,7 +949,6 @@ class ContentBuilder {
     return [...kept];
   }
 
-  /** A warning when the root tsconfig does not map `tomekit/content` to the generated types. */
   async #firstTsconfigWarning(version: number): Promise<string | undefined> {
     if (this.#checkedTsconfig) {
       return undefined;

@@ -17,7 +17,6 @@ import type { ContentValue } from "./value";
 
 const RESULT_FIELDS = new Set(["body", "metadata"]);
 
-/** Checks what `transform` returned: an object with only `metadata` and/or `body`, and `metadata` an object. */
 function assertTransformResult(
   result: unknown
 ): asserts result is TransformResult {
@@ -105,11 +104,6 @@ function moduleOf(
   }
 }
 
-/**
- * The document a source becomes once `transform` returned `result`: its
- * `metadata` and `body` replace the source's, and the rest stays. A module
- * body becomes its path.
- */
 function buildDocument(
   source: Source<object>,
   result: TransformResult,
