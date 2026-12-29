@@ -123,7 +123,13 @@ describe("FileWatcher as its first build ends", () => {
     });
 
     watcher.watch([{ ignore: [], path: content }]);
-    vi.mocked<WatchWithOptions>(watch).mock.lastCall?.[2]("change", "b.md");
+
+    // The first call: on Linux, Node then calls `watch` itself for everything in the folder.
+    const call = vi
+      .mocked<WatchWithOptions>(watch)
+      .mock.calls.find(([folder]) => folder === content);
+
+    call?.[2]("change", "b.md");
 
     await expect.poll(() => reported).toContain(path.join(content, "b.md"));
   });
