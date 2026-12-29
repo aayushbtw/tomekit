@@ -38,6 +38,22 @@ function rebuilds(context: LoadContext): boolean {
 /** `..`, or an absolute path at the start of the pattern or of a brace or extglob alternative, which `glob` reads outside the folder while `watch` joins it onto the folder. */
 const LEAVES_FOLDER = /\.\.|(?:^!?|[{,(|])(?:[/\\]|[a-z]:)/iu;
 
+const GLOB_ESCAPE = /\[(?:(?<character>[*?[(])|\$(?<brace>\{)|"(?<bang>!))\]/gu;
+
+/** Braces expand before classes are read unless `$` comes first, and `[!` negates. */
+const CLASS_ESCAPES = new Map([
+  ["!", '["!]'],
+  ["{", "[${]"],
+]);
+
+/** A glob that matches only `literal`. Not `\\`, which `matchesGlob` reads as `/`. */
+function escapeGlob(literal: string): string {
+  return literal.replaceAll(
+    /[!*?[({]/gu,
+    (character) => CLASS_ESCAPES.get(character) ?? `[${character}]`
+  );
+}
+
 /**
  * A glob pattern. Suggests common ones and accepts any string.
  *
@@ -130,7 +146,7 @@ interface Match {
 
 const EXTENSION_GLOB = /^\*\*\/\*(?<ending>\.[\w.-]+)$/u;
 
-// Like Node's glob, which lowercases both sides on macOS.
+// Node's glob ignores case on macOS and Windows. Windows always uses that glob, so only macOS is checked here.
 const IGNORES_CASE = process.platform === "darwin";
 
 const [NODE_MAJOR = 0, NODE_MINOR = 0] = process.versions.node
@@ -486,12 +502,14 @@ function directory(
       const { collection, root, watch } = context;
       const profile = isProfiled(context) ? context[PROFILE] : undefined;
 
+      const base = escapeGlob(folder);
+
       // Before any early return, so creating a missing folder still reruns `load`.
       watch(
         patterns.map((pattern) =>
           pattern.startsWith("!")
-            ? `!${path.posix.join(folder, pattern.slice(1))}`
-            : path.posix.join(folder, pattern)
+            ? `!${path.posix.join(base, pattern.slice(1))}`
+            : path.posix.join(base, pattern)
         )
       );
 
@@ -565,7 +583,9 @@ function markBuiltIn(load: Loader["load"], patterns: readonly string[]): void {
 export {
   directory,
   type DirectoryOptions,
+  escapeGlob,
   type Glob,
+  GLOB_ESCAPE,
   hasStableEntries,
   isMissing,
   isReplayable,

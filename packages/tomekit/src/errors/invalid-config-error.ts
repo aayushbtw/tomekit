@@ -1,6 +1,6 @@
 import { ConfigError } from "./config-error";
 
-/** The config loaded but breaks a rule, eg a collection name that is not a valid identifier. */
+/** The config loaded but breaks a rule, eg a collection name that isn't allowed. */
 class InvalidConfigError extends ConfigError {
   override name = "InvalidConfigError";
   /** One message per problem. */

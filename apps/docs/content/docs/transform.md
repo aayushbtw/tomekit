@@ -37,7 +37,7 @@ export default defineConfig({
 The second argument holds:
 
 - `collection`: the collection's name
-- `dev`: whether the Vite dev server is running
+- `dev`: `true` in the Vite dev server and `tomekit watch`, `false` in a build, `vite build --watch` included
 - `image`: reads an image's size and gives its URL, see [Images](#images)
 - `readFile`: reads another file, see [Reading other files](#reading-other-files)
 - `skip`: leaves the document out, see below
@@ -72,7 +72,7 @@ transform: async ({ file, metadata }, { readFile }) => ({
 ```
 
 - The path is relative to the project root, like `file.path`. An absolute path works too.
-- tomekit records each file a transform reads, so the transform reruns when one changes, appears or is deleted. The dev server and `tomekit watch` watch these files, so editing one rebuilds.
+- tomekit records each file a transform reads, so the transform reruns when one changes, appears or is deleted. The dev server, `vite build --watch` and `tomekit watch` watch these files, so editing one rebuilds.
 - A missing file rejects with `MissingFileError`, which fails the entry. Catch it to fall back, eg to an empty snippet. Creating the file later reruns the transform.
 - Any other read error rejects with the error Node threw.
 
@@ -180,9 +180,9 @@ Every result is thrown away when any of these change:
 - your lockfile, eg after installing or upgrading a package
 - the version of tomekit
 
-A result keeps the text of a [`valueModule`](/markdown#lazy-bodies) or [`textModule`](/mdx#mdx-without-a-file) body, so a module file in `.tomekit/modules` that was deleted or edited is written again without calling `transform`. The next build in a new process writes it, or the next build after `.tomekit/modules` itself is deleted. A dev server or `tomekit watch` that's already running doesn't notice one deleted file.
+A result keeps the text of a [`valueModule`](/markdown#lazy-bodies) or [`textModule`](/mdx#mdx-without-a-file) body, so a module file in `.tomekit/modules` that was deleted or edited is written again without calling `transform`. The next build in a new process writes it, or the next build after `.tomekit/modules` itself is deleted. A dev server, `vite build --watch` or `tomekit watch` that's already running doesn't notice one deleted file.
 
-Dev and builds keep separate results, since `dev` can change what a transform returns. A collection without `transform` isn't cached on disk, since it would save less than reading the cache costs. Without a lockfile, results are kept only in memory, while the dev server runs.
+Dev and builds keep separate results, since `dev` can change what a transform returns. A collection without `transform` isn't cached on disk, since it would save less than reading the cache costs. Without a lockfile, results are kept only in memory, while the dev server, `vite build --watch` or `tomekit watch` runs.
 
 So `transform` must depend only on its arguments, the code it imports, the files it reads with [`readFile`](#reading-other-files) and the images it reads with [`image`](#images). Read anything else, eg a file's last commit date or data from an API, in a [loader](/collections#your-own-loader), which runs on every build, and pass it in as metadata.
 
@@ -197,6 +197,6 @@ So `transform` must depend only on its arguments, the code it imports, the files
 - `package.json`, `tsconfig.json` and the files in `.tomekit`
 - environment variables that your config or a package it imports reads, plus `NODE_ENV` and any variable that starts with `VITE_`
 
-So code at the top level of your config, eg a `console.log`, doesn't run on such a build. This only applies when your config imports nothing but packages. A config that imports a local file builds in full every time, and so does a build with errors, so its errors show again, or with a loader other than `directory()` or `file()`, since your loader must run on every build. So does a project with a symlink in a content folder, content outside the project folder, a `files` pattern or `file()` path that is absolute or has `..`, or a transform that reads a symlink or a file outside the project folder with `readFile` or `image`. Other files your config, a schema or a transform reads without importing them aren't part of it, eg a `.env` file loaded by `dotenv`, a YAML list of authors, or files read by `readFileSync` or `import.meta.glob` at the top level of your config, so editing one replays the old build. In a transform, read such a file with `readFile`. Elsewhere, load a YAML or JSON file with [`file()`](/collections#one-data-file), or read it in a [loader](/collections#your-own-loader), instead. Nor is an environment variable read before the build started, eg by a package your Vite config already imported, or by native code. The dev server and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
+So code at the top level of your config, eg a `console.log`, doesn't run on such a build. This only applies when your config imports nothing but packages. A config that imports a local file builds in full every time, and so does a build with errors, so its errors show again, or with a loader other than `directory()` or `file()`, since your loader must run on every build. So does a project with a symlink in a content folder, content outside the project folder, a `files` pattern or `file()` path that is absolute or has `..`, or a transform that reads a symlink or a file outside the project folder with `readFile` or `image`. Other files your config, a schema or a transform reads without importing them aren't part of it, eg a `.env` file loaded by `dotenv`, a YAML list of authors, or files read by `readFileSync` or `import.meta.glob` at the top level of your config, so editing one replays the old build. In a transform, read such a file with `readFile`. Elsewhere, load a YAML or JSON file with [`file()`](/collections#one-data-file), or read it in a [loader](/collections#your-own-loader), instead. Nor is an environment variable read before the build started, eg by a package your Vite config already imported, or by native code. The dev server, `vite build --watch` and `tomekit watch` always build in full. Like the cache, this needs a lockfile.
 
 tomekit can't see changes to a package linked from your workspace, since the lockfile stays the same. After editing one that your config imports, eg for a schema or a transform, run `tomekit build --force`, or `tomekit watch --force` for dev results. Either one reruns every transform and writes `.tomekit/cache` again. Deleting `.tomekit` is always safe: the next build writes it again.
