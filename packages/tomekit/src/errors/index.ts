@@ -42,6 +42,4 @@ export { UnknownTransformFieldError } from "./unknown-transform-field-error";
 
 export { UnsupportedImageError } from "./unsupported-image-error";
 
-export { UnserializableInstanceError } from "./unserializable-instance-error";
-
 export { UnserializableValueError } from "./unserializable-value-error";
