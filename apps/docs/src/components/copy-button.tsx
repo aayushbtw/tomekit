@@ -155,7 +155,7 @@ function CopyButton({ children, label, style, text }: CopyButtonProps) {
         : navigator.clipboard.writeText(value));
       setCopied(true);
     } catch {
-      // No clipboard (eg an insecure context) or the text failed to load: the label staying as it was is the only sign.
+      // No clipboard (eg an insecure context) or the text failed to load: the missing check icon is the only sign.
     }
   }
 
