@@ -48,6 +48,10 @@ function isFunction(value: unknown): value is (...args: never[]) => void {
   );
 }
 
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
 export {
   isBigInt,
   isBoolean,
@@ -57,4 +61,5 @@ export {
   isPrimitive,
   isString,
   isSymbol,
+  messageOf,
 };

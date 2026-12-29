@@ -226,11 +226,6 @@ async function writeTypes(
   );
 }
 
-/** Writes the `tomekit/content` module to `<directory>/content.js`, for code that runs outside Vite. Returns whether the file was written. */
-async function writeModule(directory: string, code: string): Promise<boolean> {
-  return await writeChanged(path.join(directory, "content.js"), code);
-}
-
 /** Writes `tomekit/content-modules` and its types to `<directory>/content-modules.js` and `.d.ts`. */
 async function writeModules(
   directory: string,
@@ -254,7 +249,6 @@ export {
   replaceFile,
   valueModuleSource,
   writeChanged,
-  writeModule,
   writeModules,
   writeTypes,
 };

@@ -2,7 +2,7 @@ import type { Dirent } from "node:fs";
 import { glob, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-import type { Entry, FileInfo, Loader, LoadContext, LoadIssue } from "./index";
+import type { Entry, FileInfo, Loader, LoadIssue } from "./index";
 import { isString } from "./kind";
 import { formatOf, parse, pathSlug } from "./parse";
 import type { LocatedEntry } from "./parse";
@@ -30,10 +30,6 @@ function isReplayable(load: Loader["load"]): boolean {
 }
 
 const REBUILDS = Symbol.for("tomekit.rebuilds");
-
-function rebuilds(context: LoadContext): boolean {
-  return REBUILDS in context;
-}
 
 /** `..`, or an absolute path at the start of the pattern or of a brace or extglob alternative, which `glob` reads outside the folder while `watch` joins it onto the folder. */
 const LEAVES_FOLDER = /\.\.|(?:^!?|[{,(|])(?:[/\\]|[a-z]:)/iu;
@@ -544,11 +540,12 @@ function directory(
 
       const located = foundFiles(absolute, root, found);
 
-      const results = rebuilds(context)
-        ? await cache.results(root, located, profile)
-        : await Promise.all(
-            located.map(async (file) => await read(file, slug, profile))
-          );
+      const results =
+        REBUILDS in context
+          ? await cache.results(root, located, profile)
+          : await Promise.all(
+              located.map(async (file) => await read(file, slug, profile))
+            );
 
       const entries: Entry<FileInfo>[] = [];
       const issues: LoadIssue[] = [];

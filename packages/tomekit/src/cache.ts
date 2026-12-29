@@ -66,20 +66,12 @@ interface CacheFile {
   key: string;
 }
 
-function isEncodedList(value: Encoded): value is EncodedList {
-  return Array.isArray(value);
-}
-
-function isEncodedFields(value: Encoded): value is EncodedFields {
-  return isPlainObject(value);
-}
-
 function isImageItems([file, fields, ...rest]: EncodedList): boolean {
   return (
     rest.length === 0 &&
     isString(file) &&
     fields !== undefined &&
-    isEncodedFields(fields)
+    isFields(fields)
   );
 }
 
@@ -284,7 +276,7 @@ function textOf(value: Encoded | undefined): string {
 }
 
 function isHole(value: Encoded): boolean {
-  return isEncodedList(value) && value[0] === "h";
+  return isList(value) && value[0] === "h";
 }
 
 function decodeFields(fields: EncodedFields): ContentFields {
@@ -294,7 +286,7 @@ function decodeFields(fields: EncodedFields): ContentFields {
 }
 
 function decode(value: Encoded): ContentValue {
-  if (!isEncodedList(value)) {
+  if (!isList(value)) {
     return isFields(value) ? decodeFields(value) : value;
   }
 
@@ -321,7 +313,7 @@ function decode(value: Encoded): ContentValue {
 
     case "i": {
       return withImagePath(
-        isEncodedFields(second) ? decodeFields(second) : {},
+        isFields(second) ? decodeFields(second) : {},
         textOf(first)
       );
     }

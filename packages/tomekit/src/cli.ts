@@ -5,6 +5,7 @@ import { ContentBuilder } from "./builder";
 import type { Build, BuilderOptions } from "./builder";
 import { BrokenContentError } from "./errors";
 import { OUTPUT } from "./generate";
+import { messageOf } from "./kind";
 import { FileWatcher } from "./watcher";
 
 const USAGE = `Usage: tomekit <command> [--config <file>] [--force]
@@ -29,10 +30,6 @@ interface CliOptions {
   root: string;
   /** Stops `watch`. Without one, it runs until the process ends. */
   signal?: AbortSignal;
-}
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 /** Logs a build's warnings and errors. Returns whether its content is free of errors. */
@@ -64,7 +61,7 @@ async function buildOnce(builder: ContentBuilder, logger: CliLogger) {
   try {
     return report(await builder.load(), logger, started);
   } catch (error) {
-    logger.error(`[tomekit] ${errorMessage(error)}`);
+    logger.error(`[tomekit] ${messageOf(error)}`);
 
     return false;
   }
@@ -108,7 +105,7 @@ function parseCommand(args: readonly string[]): Command {
       options: OPTIONS,
     });
   } catch (error) {
-    return { issue: errorMessage(error) };
+    return { issue: messageOf(error) };
   }
 
   const [command, ...rest] = parsed.positionals;

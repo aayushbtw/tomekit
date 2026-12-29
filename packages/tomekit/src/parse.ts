@@ -551,6 +551,7 @@ function parseEntries({
 export {
   formatOf,
   isLocated,
+  isSlug,
   type Locate,
   LOCATE,
   type LocatedEntry,

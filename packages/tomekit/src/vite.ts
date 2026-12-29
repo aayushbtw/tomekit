@@ -101,8 +101,8 @@ function tomekit({
       logger?.warn(`[tomekit] ${warning}`);
     }
 
-    if (build.typesWritten !== undefined) {
-      logger?.info(`[tomekit] wrote types to ${build.typesWritten}`);
+    if (build.typesWritten) {
+      logger?.info(`[tomekit] wrote types to ${OUTPUT}`);
     }
 
     if (build.profile !== undefined) {
