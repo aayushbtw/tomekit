@@ -146,7 +146,7 @@ class FileWatcher {
     this.#matters = matters;
   }
 
-  /** Watches `targets`, and nothing else once a build is no longer `loading`: until then, it may still read a file that `targets` lacks. */
+  /** Watches `targets`. The rest closes once a build is no longer `loading`, since until then it may still read a file that `targets` lacks, and once a recheck can follow. */
   watch(
     targets: readonly WatchTarget[],
     { loading = false }: { loading?: boolean } = {}
@@ -174,7 +174,7 @@ class FileWatcher {
     const canRecheck = this.#rechecks < MAX_RECHECKS;
 
     for (const [key, watcher] of this.#watchers) {
-      // Each close restarts the rest, so what is no longer wanted stays open while no recheck would find the changes that loses.
+      // Each close restarts the rest and loses changes, so an unwanted watcher stays open until a build that can recheck.
       if (canRecheck && !wanted.has(key)) {
         watcher.close();
         this.#watchers.delete(key);
