@@ -1044,6 +1044,16 @@ function selectionStates(plan: TreePlan): string[] {
   when([...files.keys()].some(hasDot), "dot named");
   when(globstar && skipped.some(([at]) => hasDot(at)), "dot left out");
   when(
+    patterns.includes("**/.*") &&
+      [...filesOf(plan).keys()].some(
+        (at) =>
+          !included.has(at) &&
+          at.slice(at.lastIndexOf("/") + 1).startsWith(".") &&
+          ancestors(at).some(hasDot)
+      ),
+    "dot file in unnamed dot folder"
+  );
+  when(
     reached.some(({ linked }) => linked),
     "linked named"
   );
@@ -1186,6 +1196,14 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
       },
       {
         build: (base) => ({
+          files: list("**/.*"),
+          tree: withNodes(base.tree, [file("sub/.e", ".d.md")]),
+        }),
+        enters: ["dot file in unnamed dot folder"],
+        name: "dot file in unnamed dot folder",
+      },
+      {
+        build: (base) => ({
           files: list("linkdir/*.md"),
           tree: withNodes(
             base.tree,
@@ -1287,6 +1305,7 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
     states: [
       "dot named",
       "dot left out",
+      "dot file in unnamed dot folder",
       "linked named",
       "linked left out",
       "unreadable",
