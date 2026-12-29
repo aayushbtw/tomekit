@@ -32,8 +32,8 @@ import { isLocated, isSlug, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
 import type { Profile } from "./profile";
-import { serialize } from "./serialize";
-import type { Serialized } from "./serialize";
+import { serialize, serializeDocument } from "./serialize";
+import type { SerializedDocument } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
 import type { ValidateResult } from "./validate";
@@ -57,7 +57,7 @@ type FileHashes = Map<string, Promise<FileRead | undefined>>;
 /** A document as the build needs it: its output, serialized for the generated module, and where it came from. */
 interface BuiltDocument {
   /** `output`, ready to write into the generated module. Empty for a skipped document. */
-  serialized: Serialized;
+  serialized: SerializedDocument;
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
   /** The images a generated module imports, relative to the root. */
@@ -464,19 +464,22 @@ function malformed(
   return undefined;
 }
 
-/** Drops slugs the loader no longer returns. Returns whether the cache differs from `before`. */
+/** Drops slugs a load without issues no longer returns. Returns whether the cache differs from `before`. */
 function pruneCache(
   cache: EntryCache,
   before: EntryCache,
-  entries: readonly Entry[]
+  { entries, issues }: LoadResult
 ): boolean {
-  const present = new Set(
-    entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
-  );
+  // An issue can stand for entries that return once it is fixed, eg all of a `file()` with a syntax error.
+  if ((issues ?? []).length === 0) {
+    const present = new Set(
+      entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
+    );
 
-  for (const slug of cache.keys()) {
-    if (!present.has(slug)) {
-      cache.delete(slug);
+    for (const slug of cache.keys()) {
+      if (!present.has(slug)) {
+        cache.delete(slug);
+      }
     }
   }
 
@@ -523,7 +526,7 @@ interface Transformed {
   module: string | undefined;
   output: ContentValue | Skipped;
   reads: readonly FileRead[];
-  serialized: Serialized;
+  serialized: SerializedDocument;
 }
 
 /** Runs `transform` on a source and builds its document. Throws what `transform` threw, or why its result can't be used. */
@@ -589,7 +592,9 @@ async function transformSource(
     throw new MissingModuleError(moduleSource.path);
   }
 
-  const serialized = timed(profile, "serialize", () => serialize(document));
+  const serialized = timed(profile, "serialize", () =>
+    serializeDocument(document)
+  );
 
   return {
     moduleImages,
@@ -983,8 +988,7 @@ async function loadCollection(
     })
   );
 
-  const cacheChanged =
-    cache !== undefined && pruneCache(cache, before, loaded.entries);
+  const cacheChanged = cache !== undefined && pruneCache(cache, before, loaded);
 
   const bySlug = new Map<string, BuiltDocument>();
   const broken = new Set<string>();

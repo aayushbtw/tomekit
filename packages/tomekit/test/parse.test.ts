@@ -1,8 +1,12 @@
 import path from "node:path";
 
-import { describe, expect, it } from "vite-plus/test";
+import { parseEvents } from "js-yaml";
+import type { Event } from "js-yaml";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { LOCATE, parse } from "../src/parse";
+import { LOCATE, parse, parseEntries } from "../src/parse";
+
+vi.mock(import("js-yaml"), { spy: true });
 
 function parseText(text: string, file = "hello.md") {
   return parse({
@@ -183,5 +187,91 @@ describe(parse, () => {
       column: 1,
       line: 2,
     });
+  });
+});
+
+function onRead(event: Event, read: () => void) {
+  const { type } = event;
+
+  Object.defineProperty(event, "type", {
+    get() {
+      read();
+
+      return type;
+    },
+  });
+}
+
+/** How many times `run` reads a YAML event. */
+async function eventReads(run: () => void): Promise<number> {
+  const { parseEvents: original } =
+    await vi.importActual<typeof import("js-yaml")>("js-yaml");
+
+  let reads = 0;
+
+  function count() {
+    reads += 1;
+  }
+
+  vi.mocked(parseEvents).mockImplementation((input, options) => {
+    const events = original(input, options);
+
+    for (const event of events) {
+      onRead(event, count);
+    }
+
+    return events;
+  });
+
+  try {
+    run();
+  } finally {
+    vi.mocked(parseEvents).mockImplementation(original);
+  }
+
+  return reads;
+}
+
+describe(parseEntries, () => {
+  it.each([
+    ["a map", (at: number) => `entry-${at}:\n  name: 1\n`],
+    ["a list", (at: number) => `- slug: entry-${at}\n  name: 1\n`],
+    ["a list with no slugs", (at: number) => `- name: ${at}\n`],
+  ])(
+    "reads the YAML a fixed number of times when every entry of %s is broken",
+    async (_, entry) => {
+      async function readsFor(count: number) {
+        const text = Array.from({ length: count }, (__, at) => entry(at));
+
+        return await eventReads(() => {
+          const { entries } = parseEntries({
+            filePath: "data/authors.yaml",
+            text: text.join(""),
+          });
+
+          for (const located of entries) {
+            located[LOCATE](["name"]);
+          }
+        });
+      }
+
+      const reads = await readsFor(100);
+
+      await expect(readsFor(1000)).resolves.toBeLessThan(reads * 11);
+    }
+  );
+
+  it.each([
+    ["CRLF line endings", "a:\r\n  x: 1\r\nb:\r\n  x: 1\r\n", 4, 3],
+    ["lone CR line endings", "a:\r  x: 1\rb:\r  x: 1\r", 1, 16],
+    ["a byte order mark", "\uFEFFb: { x: 1 }\n", 1, 6],
+    ["an emoji on the same line", "b: { e: 😀, x: 1 }\n", 1, 13],
+    ["a multi-line string", "b:\n  e: |\n    x: 1\n\n  x: 1\n", 5, 3],
+    ["an anchor and a merge key", "a: &a { x: 1 }\nb: { <<: *a }\n", 2, 1],
+  ])("locates a key after %s", (_, text, line, column) => {
+    const { entries } = parseEntries({ filePath: "data/authors.yaml", text });
+    const entry = entries.find(({ slug }) => slug === "b");
+
+    expect(entry?.[LOCATE](["x"])).toStrictEqual({ column, line });
   });
 });

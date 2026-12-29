@@ -7,7 +7,7 @@ import type { BuiltDocument, EntryCache, FileRead } from "./collection";
 import { replaceFile } from "./generate";
 import { imagePathOf, isImage, withImagePath } from "./image";
 import { isBoolean, isNumber, isPrimitive, isString } from "./kind";
-import { serialize } from "./serialize";
+import { serializeDocument } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import {
   assertContentValue,
@@ -378,7 +378,7 @@ function recordOf(document: BuiltDocument, hash: string): CacheRecord {
     return { ...record, skip: output[REASON] ?? null };
   }
 
-  return "json" in serialized
+  return "json" in serialized && !("dates" in serialized)
     ? { ...record, json: serialized.json }
     : { ...record, value: encode(output) };
 }
@@ -418,7 +418,7 @@ function documentOf(record: CacheRecord): BuiltDocument {
   if (value !== undefined) {
     const output = decode(value);
 
-    return { ...shared, output, serialized: serialize(output) };
+    return { ...shared, output, serialized: serializeDocument(output) };
   }
 
   return {

@@ -172,6 +172,62 @@ describe(checkReferences, () => {
     });
   });
 
+  it("reports a document once, for what is broken when a pass reaches it, in document order per pass", () => {
+    const posts = collection("posts", [
+      document("posts", "third-pass", { next: "second-pass-b" }),
+      document("posts", "second-pass-a", { next: "same-pass" }),
+      document("posts", "second-pass-b", { next: ["second-pass-c", "gone-a"] }),
+      document("posts", "gone-a", { next: "nope" }),
+      document("posts", "same-pass", { next: "gone-a" }),
+      document("posts", "second-pass-c", { next: "last" }),
+      document("posts", "last", { next: "nope" }),
+      document("posts", "second-pass-d", { next: "second-pass-a" }),
+    ]);
+
+    expect(
+      check([posts], { posts: { next: "posts" } }).messages.map((message) =>
+        message.replace(/ in collection .*/u, "")
+      )
+    ).toStrictEqual([
+      'posts.get("gone-a"): next: no document',
+      'posts.get("same-pass"): next: "gone-a"',
+      'posts.get("last"): next: no document',
+      'posts.get("second-pass-a"): next: "same-pass"',
+      'posts.get("second-pass-b"): next.1: "gone-a"',
+      'posts.get("second-pass-c"): next: "last"',
+      'posts.get("second-pass-d"): next: "second-pass-a"',
+      'posts.get("third-pass"): next: "second-pass-b"',
+    ]);
+  });
+
+  it("reads each document a fixed number of times, however long the chain that breaks", () => {
+    const count = 500;
+    let reads = 0;
+
+    const posts = collection(
+      "posts",
+      Array.from({ length: count }, (_, index) => ({
+        ...document("posts", String(index), {
+          get next() {
+            reads += 1;
+
+            return String(index + 1);
+          },
+        }),
+        get slug() {
+          reads += 1;
+
+          return String(index);
+        },
+      }))
+    );
+
+    expect(
+      check([posts], { posts: { next: "posts" } }).leftOut.posts
+    ).toHaveLength(count);
+    expect(reads).toBeLessThan(count * 20);
+  });
+
   it("accepts collections that point at each other, or at themselves", () => {
     const people = collection("people", [
       document("people", "ada", { favorite: "hello", mentor: "grace" }),

@@ -1,5 +1,6 @@
-import type { LoadedCollection } from "./document";
+import type { LoadedCollection, LoadedDocument } from "./document";
 import { ContentError } from "./errors";
+import type { Issue } from "./errors";
 import { isString } from "./kind";
 import { Skipped } from "./skipped";
 import { isFields, valuesAt } from "./value";
@@ -22,11 +23,70 @@ interface ReferenceResult {
   leftOut: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+interface CheckedDocument {
+  collection: ReferencedCollection;
+  document: LoadedDocument;
+  /** Its place in the order documents are checked in. */
+  index: number;
+}
+
+interface ReferencePath {
+  path: readonly string[];
+  /** The collection the slugs at `path` should be in. */
+  target: string;
+}
+
+/** Calls `visit` with every slug at a referenced path of the document. */
+function visitReferences(
+  { output }: LoadedDocument,
+  paths: readonly ReferencePath[],
+  visit: (target: string, slug: string, keys: readonly string[]) => void
+): void {
+  if (output instanceof Skipped || !isFields(output)) {
+    return;
+  }
+
+  for (const { path, target } of paths) {
+    for (const { keys, value } of valuesAt(output.metadata, path)) {
+      if (isString(value)) {
+        visit(target, value, keys);
+      }
+    }
+  }
+}
+
+/** The documents that point at each slug, by the slug's collection. */
+type Referrers = ReadonlyMap<string, ReadonlyMap<string, CheckedDocument[]>>;
+
+function indexReferrers(
+  documents: readonly CheckedDocument[],
+  pathsOf: (collection: string) => readonly ReferencePath[]
+): Referrers {
+  const referrers = new Map<string, Map<string, CheckedDocument[]>>();
+
+  for (const entry of documents) {
+    const paths = pathsOf(entry.collection.name);
+
+    visitReferences(entry.document, paths, (target, slug) => {
+      const bySlug =
+        referrers.get(target) ?? new Map<string, CheckedDocument[]>();
+
+      const pointing = bySlug.get(slug) ?? [];
+
+      pointing.push(entry);
+      bySlug.set(slug, pointing);
+      referrers.set(target, bySlug);
+    });
+  }
+
+  return referrers;
+}
+
 /**
  * Checks that every string at a referenced path is the slug of a document the
  * target collection kept. A document with one that is not is left out, which
- * can break references to it in turn, so the check repeats until nothing
- * changes.
+ * can break references to it in turn, so each later pass checks the documents
+ * that point at one just left out, until there are none.
  */
 function checkReferences(
   collections: readonly ReferencedCollection[],
@@ -49,6 +109,24 @@ function checkReferences(
 
   const errors: ContentError[] = [];
 
+  const pathsByName = new Map(
+    collections.map(({ name }) => [
+      name,
+      Object.entries(references[name] ?? {}).map(([path, target]) => ({
+        path: path.split("."),
+        target,
+      })),
+    ])
+  );
+
+  function pathsOf(name: string): readonly ReferencePath[] {
+    return pathsByName.get(name) ?? [];
+  }
+
+  function isLeftOut(name: string, slug: string): boolean {
+    return leftOut.get(name)?.has(slug) === true;
+  }
+
   function problem(name: string, slug: string): string | undefined {
     if (available.get(name)?.has(slug) === true) {
       return undefined;
@@ -64,71 +142,99 @@ function checkReferences(
       return `"${slug}" in collection ${collection} is skipped${because}. Point at a document that is not skipped`;
     }
 
-    if (
-      target?.broken.has(slug) === true ||
-      target?.documents.some((document) => document.slug === slug) === true
-    ) {
+    if (target?.broken.has(slug) === true || isLeftOut(name, slug)) {
       return `"${slug}" in collection ${collection} has errors, so it is left out. Fix those first`;
     }
 
     return `no document in collection ${collection} has the slug "${slug}". Fix the slug, or add a document with it to ${collection}`;
   }
 
-  let changed = true;
+  function check(
+    collection: ReferencedCollection,
+    document: LoadedDocument
+  ): void {
+    if (isLeftOut(collection.name, document.slug)) {
+      return;
+    }
 
-  while (changed) {
-    changed = false;
+    const issues: Issue[] = [];
 
-    for (const collection of collections) {
-      const paths = Object.entries(references[collection.name] ?? {});
-      const kept = available.get(collection.name);
-      const removed = leftOut.get(collection.name);
+    visitReferences(
+      document,
+      pathsOf(collection.name),
+      (target, slug, keys) => {
+        const message = problem(target, slug);
 
-      for (const document of collection.documents) {
-        const { output } = document;
-
-        if (
-          removed?.has(document.slug) !== false ||
-          output instanceof Skipped ||
-          !isFields(output)
-        ) {
-          continue;
+        if (message !== undefined) {
+          issues.push({
+            ...document.locate?.(keys),
+            message: `${keys.join(".")}: ${message}`,
+          });
         }
-
-        const issues = paths.flatMap(([path, target]) =>
-          valuesAt(output.metadata, path.split(".")).flatMap(
-            ({ keys, value }) => {
-              const message = isString(value)
-                ? problem(target, value)
-                : undefined;
-
-              return message === undefined
-                ? []
-                : [
-                    {
-                      ...document.locate?.(keys),
-                      message: `${keys.join(".")}: ${message}`,
-                    },
-                  ];
-            }
-          )
-        );
-
-        if (issues.length === 0) {
-          continue;
-        }
-
-        const subject = {
-          collection: collection.name,
-          file: document.file,
-          slug: document.slug,
-        };
-
-        errors.push(...issues.map((issue) => new ContentError(subject, issue)));
-        removed.add(document.slug);
-        kept?.delete(document.slug);
-        changed = true;
       }
+    );
+
+    if (issues.length === 0) {
+      return;
+    }
+
+    const subject = {
+      collection: collection.name,
+      file: document.file,
+      slug: document.slug,
+    };
+
+    errors.push(...issues.map((issue) => new ContentError(subject, issue)));
+    leftOut.get(collection.name)?.add(document.slug);
+    available.get(collection.name)?.delete(document.slug);
+  }
+
+  for (const collection of collections) {
+    for (const document of collection.documents) {
+      check(collection, document);
+    }
+  }
+
+  if (errors.length === 0) {
+    return { errors, leftOut };
+  }
+
+  const documents = collections
+    .flatMap((collection) =>
+      collection.documents.map((document) => ({ collection, document }))
+    )
+    .map((entry, index) => ({ ...entry, index }));
+
+  const referrers = indexReferrers(documents, pathsOf);
+
+  function keptReferrers({ collection, document }: CheckedDocument) {
+    const pointing = referrers.get(collection.name)?.get(document.slug) ?? [];
+
+    return pointing.filter(
+      (entry) => !isLeftOut(entry.collection.name, entry.document.slug)
+    );
+  }
+
+  let previous = documents.filter(({ collection, document }) =>
+    isLeftOut(collection.name, document.slug)
+  );
+
+  while (previous.length > 0) {
+    const pass = new Set(previous.flatMap(keptReferrers));
+
+    // A document later in the order breaks in this pass too, an earlier one in the next.
+    for (const entry of pass) {
+      for (const referrer of keptReferrers(entry)) {
+        if (referrer.index > entry.index) {
+          pass.add(referrer);
+        }
+      }
+    }
+
+    previous = [...pass].toSorted((a, b) => a.index - b.index);
+
+    for (const { collection, document } of previous) {
+      check(collection, document);
     }
   }
 

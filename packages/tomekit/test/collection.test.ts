@@ -534,6 +534,47 @@ describe(loadCollection, () => {
     expect([...cache.keys()]).toStrictEqual(["a"]);
   });
 
+  it("reruns only edited entries after a load with issues, and then drops deleted ones", async () => {
+    const a = { metadata: { title: "A" }, slug: "a" };
+    const b = { metadata: { title: "B" }, slug: "b" };
+    const c = { metadata: { title: "C" }, slug: "c" };
+    const edited = { metadata: { title: "B2" }, slug: "b" };
+    const issues = [{ message: "the CMS is offline" }];
+    const cache: EntryCache = new Map();
+    const transformed: string[] = [];
+
+    async function load(result: LoadResult) {
+      const { cacheChanged } = await loadCollection(
+        "posts",
+        defineCollection({
+          loader: { load: () => result },
+          schema,
+          transform: ({ slug }) => {
+            transformed.push(slug);
+
+            return {};
+          },
+        }),
+        ROOT,
+        { cache }
+      );
+
+      return { cacheChanged, transformed: transformed.splice(0).toSorted() };
+    }
+
+    await load({ entries: [a, b, c] });
+
+    await expect(load({ entries: [a], issues })).resolves.toStrictEqual({
+      cacheChanged: false,
+      transformed: [],
+    });
+    await expect(load({ entries: [a, edited] })).resolves.toStrictEqual({
+      cacheChanged: true,
+      transformed: ["b"],
+    });
+    expect([...cache.keys()]).toStrictEqual(["a", "b"]);
+  });
+
   it("leaves out an entry without a file that the loader reported", async () => {
     const { documents, errors } = await loadCollection(
       "posts",

@@ -17,7 +17,6 @@ import {
   TransformResultError,
   UncacheablePluginError,
   UnknownTransformFieldError,
-  UnserializableInstanceError,
   UnserializableValueError,
   UnsupportedImageError,
 } from "../src/errors";
@@ -31,7 +30,6 @@ describe("errors", () => {
       [new ContentError({ file: "a.md" }, { message: "x" }), TomekitError],
       [new BrokenContentError([]), TomekitError],
       [new UnserializableValueError("a function", "a"), TransformError],
-      [new UnserializableInstanceError("Author", "a"), TransformError],
       [new TransformResultError(), TransformError],
       [new UnknownTransformFieldError("url"), TransformError],
       [
