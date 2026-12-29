@@ -390,7 +390,7 @@ describe("tomekit watch", () => {
       .poll(async () => await builtCode(project.root))
       .not.toContain('"B"');
 
-    await sleep(100);
+    await sleep(300);
 
     expect(watch).not.toHaveBeenCalled();
   });
