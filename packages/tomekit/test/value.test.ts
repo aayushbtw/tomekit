@@ -1,8 +1,10 @@
+/* oxlint-disable max-classes-per-file -- one small subclass per built-in */
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { assertContentValue, isPlainObject } from "../src/value";
 
-// An instance of a class without a name.
 const anonymousInstance = new (class {
   name = "Ada";
 })();
@@ -82,6 +84,54 @@ describe(assertContentValue, () => {
         a: anonymousInstance,
       });
     }).toThrow("cannot write an object at a into content");
+  });
+
+  it("names the key path of an object that inherits no constructor", () => {
+    // What `cookie` returns, so a lookup never finds a key on `Object.prototype`.
+    const cookies: unknown = Object.create({ __proto__: null });
+
+    expect(() => {
+      assertContentValue({ cookies });
+    }).toThrow("cannot write an object at cookies into content");
+  });
+
+  it("rejects subclasses of the built-ins, whose extra fields would be lost", () => {
+    class ZonedDate extends Date {}
+
+    class Tags extends Array<string> {}
+
+    class Index extends Map<string, number> {}
+
+    class Names extends Set<string> {}
+
+    class Link extends URL {}
+
+    class Pattern extends RegExp {}
+
+    const instances = [
+      new ZonedDate(0),
+      new Tags("a", "b"),
+      new Index([["a", 1]]),
+      new Names(["a"]),
+      new Link("https://example.com"),
+      new Pattern("a", "u"),
+    ];
+
+    for (const value of instances) {
+      expect(() => {
+        assertContentValue({ value });
+      }).toThrow(
+        `cannot write an instance of ${value.constructor.name} at value`
+      );
+    }
+  });
+
+  it("accepts an array from another realm", () => {
+    const list: unknown = runInNewContext("[1, 2]");
+
+    expect(() => {
+      assertContentValue(list);
+    }).not.toThrow();
   });
 
   it("names the key path inside nested Maps and Sets", () => {

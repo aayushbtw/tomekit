@@ -6,7 +6,6 @@ import { borderWidths, colors, durations, space } from "#/styles/tokens.stylex";
 import { typography } from "#/styles/typography";
 
 interface PageActionsProps {
-  /** The page's slug, which names its Markdown path. */
   slug: string;
 }
 
@@ -55,6 +54,10 @@ const styles = stylex.create({
 async function pageMarkdown(path: string) {
   const response = await fetch(path);
 
+  if (!response.ok) {
+    throw new Error(`${path} answered ${response.status}`);
+  }
+
   return await response.text();
 }
 
@@ -69,7 +72,6 @@ function MarkdownIcon() {
       strokeWidth="2"
       viewBox="0 0 20 20"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <rect height="12" rx="2" width="16" x="2" y="4" />
       <path d="M5 13V7l2.5 3L10 7v6" />

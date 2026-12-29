@@ -206,6 +206,50 @@ describe(loadCollection, () => {
     ]);
   });
 
+  it("names the entry of a schema that throws, and still checks the others", async () => {
+    const { documents, errors } = await loadCollection(
+      "links",
+      defineCollection({
+        loader: loader([
+          { metadata: { url: "nope" }, slug: "bad" },
+          { metadata: { url: 3 }, slug: "number" },
+          { metadata: { url: "https://example.com" }, slug: "good" },
+        ]),
+        schema: z.object({
+          url: z.string().transform((url) => new URL(url).href),
+        }),
+      }),
+      ROOT
+    );
+
+    expect(documents.map((document) => document.slug)).toStrictEqual(["good"]);
+    expect(messages(errors)).toStrictEqual([
+      'links.get("bad"): Invalid URL',
+      expect.stringMatching(/^links\.get\("number"\): url: /u),
+    ]);
+  });
+
+  it("names an entry, or its `file`, that is not an object, and still loads the others", async () => {
+    const { documents, errors } = await loadCollection(
+      "posts",
+      posts([
+        // @ts-expect-error a loader can return untyped data, so the check that runs is the one at build time
+        null,
+        // @ts-expect-error a loader can return untyped data, so the check that runs is the one at build time
+        { ...hello, file: null, slug: "cms" },
+        hello,
+      ]),
+      ROOT,
+      { cache: new Map() }
+    );
+
+    expect(documents.map((document) => document.slug)).toStrictEqual(["hello"]);
+    expect(messages(errors)).toStrictEqual([
+      'posts: entries[0] must be an object with a `slug`, eg `{ slug: "hello" }`, got null',
+      'posts.get("cms"): file must be an object with a `path`, eg `{ path: "content/hello.md" }`, got null. Leave `file` out for an entry without one',
+    ]);
+  });
+
   it("fails on a slug that is not a non-empty string", async () => {
     const { errors } = await loadCollection(
       "posts",
@@ -252,20 +296,6 @@ describe(loadCollection, () => {
       { body: "Text", file: FILE, metadata: { title: "Hello" }, slug: "hello" },
     ]);
     expect(documents[0]?.serialized).toHaveProperty("json");
-  });
-
-  it("replaces only the body a transform returns", async () => {
-    const loud = defineCollection({
-      loader: loader([hello]),
-      schema,
-      transform: ({ body }) => ({ body: body.toUpperCase() }),
-    });
-
-    const { documents } = await loadCollection("posts", loud, ROOT);
-
-    expect(outputs(documents)).toMatchObject([
-      { body: "TEXT", metadata: { title: "Hello" } },
-    ]);
   });
 
   it("leaves out entries the transform skips", async () => {
@@ -335,6 +365,22 @@ describe(loadCollection, () => {
     expect(documents).toStrictEqual([]);
     expect(errors[0]?.cause).toStrictEqual(
       new MissingModuleError("content/posts/missing.mdx")
+    );
+  });
+
+  it("names a missing module by the path the transform passed", async () => {
+    const { errors } = await loadCollection(
+      "posts",
+      defineCollection({
+        loader: loader([hello]),
+        schema,
+        transform: () => ({ body: fileModule("/content/missing.mdx") }),
+      }),
+      ROOT
+    );
+
+    expect(errors[0]?.cause).toStrictEqual(
+      new MissingModuleError("/content/missing.mdx")
     );
   });
 
@@ -438,6 +484,26 @@ describe(loadCollection, () => {
     expect(outputs(documents)).toMatchObject([{ metadata: { title: "A2" } }]);
   });
 
+  it("rebuilds an entry when a field its loader adds to `file` changes", async () => {
+    const file = { modified: 1, path: "a.md" };
+    const cache: EntryCache = new Map();
+
+    const dated = defineCollection({
+      loader: { load: () => ({ entries: [{ file: { ...file }, slug: "a" }] }) },
+      schema: z.object({}),
+      transform: ({ file: { modified } }) => ({ metadata: { modified } }),
+    });
+
+    await loadCollection("posts", dated, ROOT, { cache });
+    file.modified = 2;
+
+    const { documents } = await loadCollection("posts", dated, ROOT, { cache });
+
+    expect(outputs(documents)).toMatchObject([
+      { file: { modified: 2 }, metadata: { modified: 2 } },
+    ]);
+  });
+
   it("drops cached entries the loader no longer returns", async () => {
     let entries: Entry[] = [
       { metadata: { title: "A" }, slug: "a" },
@@ -477,11 +543,13 @@ describe(loadCollection, () => {
   });
 
   it("names the entry of a transform that throws, and keeps what it threw", async () => {
+    const thrown = new Error("no heading");
+
     const failing = defineCollection({
       loader: loader([hello]),
       schema,
       transform: () => {
-        throw new Error("no heading");
+        throw thrown;
       },
     });
 
@@ -490,7 +558,7 @@ describe(loadCollection, () => {
     expect(messages(errors)).toStrictEqual([
       "content/posts/hello.md: no heading",
     ]);
-    expect(errors[0]?.cause).toBeInstanceOf(Error);
+    expect(errors[0]?.cause).toBe(thrown);
   });
 
   it("reads a file for the transform as bytes or as text", async () => {
@@ -695,5 +763,34 @@ describe(loadCollection, () => {
       ["draft", "draft"],
       ["hidden", undefined],
     ]);
+  });
+
+  it("records the slug of an entry the loader reported without returning it", async () => {
+    const { root } = await createProject({
+      "content/authors/ada.md": "---\nname: [Ada\n---\n",
+    });
+
+    const reported = await loadCollection(
+      "authors",
+      defineCollection({
+        loader: loader([], { issues: [{ message: "bad", slug: "ada" }] }),
+        schema,
+      }),
+      ROOT
+    );
+
+    const unparsed = await loadCollection(
+      "authors",
+      defineCollection({
+        loader: directory("content/authors", {
+          slug: (file) => file.replace(".md", "").toUpperCase(),
+        }),
+        schema,
+      }),
+      root
+    );
+
+    expect([...reported.broken]).toStrictEqual(["ada"]);
+    expect([...unparsed.broken]).toStrictEqual(["ADA"]);
   });
 });

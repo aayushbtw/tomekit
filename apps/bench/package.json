@@ -2,12 +2,6 @@
   "name": "bench",
   "private": true,
   "type": "module",
-  "scripts": {
-    "bench": "node src/run.ts",
-    "compare": "node src/compare.ts",
-    "profile": "node src/profile.ts",
-    "typecheck": "node src/typecheck.ts"
-  },
   "devDependencies": {
     "@content-collections/core": "^0.15.5",
     "@content-collections/mdx": "^0.2.2",

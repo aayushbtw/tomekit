@@ -49,8 +49,7 @@ function sum(values: readonly { ms: number }[]): number {
 /** Each sample's value per label: the bench's total, tomekit's stages and phases, and what is left for Vite. */
 function linesOf(
   totals: readonly number[],
-  profiles: readonly BuildProfile[],
-  rest: string
+  profiles: readonly BuildProfile[]
 ): Map<string, number[]> {
   if (totals.length !== profiles.length) {
     throw new TypeError(
@@ -83,7 +82,7 @@ function linesOf(
     }
 
     add("  other", profile.ms - sum(stages));
-    add(rest, total - profile.ms);
+    add("rest", total - profile.ms);
   }
 
   return lines;
@@ -92,8 +91,7 @@ function linesOf(
 function buildLines(results: readonly Result[]): Map<string, number[]> {
   return linesOf(
     results.map((result) => result.ms),
-    results.flatMap((result) => result.profiles?.at(-1) ?? []),
-    "rest"
+    results.flatMap((result) => result.profiles?.at(-1) ?? [])
   );
 }
 
@@ -101,7 +99,7 @@ function buildLines(results: readonly Result[]): Map<string, number[]> {
 function breakdown({ cold, dev, warm = [] }: ScenarioRun): Line[] {
   const coldLines = buildLines(cold);
   const warmLines = buildLines(warm);
-  const devLines = linesOf(dev.updates ?? [], dev.profiles ?? [], "rest");
+  const devLines = linesOf(dev.updates ?? [], dev.profiles ?? []);
 
   return [
     ...new Set([...coldLines.keys(), ...warmLines.keys(), ...devLines.keys()]),

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { configIssues } from "../src/config";
 import { defineCollection, directory } from "../src/index";
+import type { Loader } from "../src/index";
 
 const collection = defineCollection({
   loader: directory("content"),
@@ -41,11 +42,52 @@ describe(configIssues, () => {
     ]);
   });
 
+  it("rejects names of globals the generated module reads", () => {
+    expect(issues("Map", "undefined", "Array")).toStrictEqual([
+      'collection "Map" can\'t be imported under that name, which the generated module needs for JavaScript\'s own `Map`. Rename it, eg "MapItems".',
+      'collection "undefined" can\'t be imported under that name, which the generated module needs for JavaScript\'s own `undefined`. Rename it, eg "undefinedItems".',
+    ]);
+  });
+
+  it("accepts a loader that is a class instance", () => {
+    class CmsLoader implements Loader {
+      readonly #entries = [];
+
+      load() {
+        return { entries: this.#entries };
+      }
+    }
+
+    expect(
+      configIssues({
+        collections: { posts: { ...collection, loader: new CmsLoader() } },
+      })
+    ).toStrictEqual([]);
+  });
+
+  it("names a collection that is not an object or has no schema, for a JavaScript config", () => {
+    const { schema: _schema, ...withoutSchema } = collection;
+
+    expect(
+      configIssues({
+        collections: {
+          // @ts-expect-error a JavaScript config can leave it out
+          authors: withoutSchema,
+          // @ts-expect-error a JavaScript config can set anything
+          posts: undefined,
+        },
+      })
+    ).toStrictEqual([
+      'collection "authors" needs a Standard Schema, eg `schema: z.object({ title: z.string() })`.',
+      'collection "posts" must be an object with a `loader` and a `schema`, got undefined.',
+    ]);
+  });
+
   it("names the loader a collection without one needs", () => {
     const { loader: _loader, ...withoutLoader } = collection;
 
     expect(
-      // @ts-expect-error a JavaScript config, or one from before loaders, can leave it out
+      // @ts-expect-error a JavaScript config can leave it out
       configIssues({ collections: { posts: withoutLoader } })
     ).toStrictEqual([
       'collection "posts" has no loader. Set one, eg `loader: directory("content/posts")`.',

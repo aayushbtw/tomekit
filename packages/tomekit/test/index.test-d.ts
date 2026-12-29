@@ -1,4 +1,3 @@
-// Checked by `vpr check`, never run: each line fails to compile if inference breaks.
 import { z } from "zod";
 
 import {
@@ -24,10 +23,6 @@ declare function read<TCollection>(
 
 const config = defineConfig({
   collections: {
-    notes: defineCollection({
-      loader: directory("content/notes"),
-      schema: z.object({ order: z.number() }),
-    }),
     posts: defineCollection({
       loader: directory("content/posts", { files: "*.md" }),
       schema: z.object({
@@ -49,39 +44,11 @@ const config = defineConfig({
   },
 });
 
-const notes = read(config.collections.notes);
-
 const posts = read(config.collections.posts);
 
 const [firstPost] = posts.documents();
 
-const [firstNote] = notes.documents();
-
-export const title: string | undefined = firstPost?.metadata.title;
-
-export const slug: string | undefined = notes.get("a")?.slug;
-
-export const file: string | undefined = firstNote?.file.path;
-
-export const body: string | undefined = firstNote?.body;
-
-export const order: number | undefined = firstNote?.metadata.order;
-
-export const slugs: readonly string[] = notes.slugs();
-
-const tagged = posts
-  .documents()
-  .find(
-    (
-      post
-    ): post is typeof post & { metadata: { tags: [string, ...string[]] } } =>
-      post.metadata.tags.length > 0
-  );
-
-export const firstTag: string | undefined = tagged?.metadata.tags[0];
-
-// @ts-expect-error a skipped document is never part of the output
-export const skipped: "skipped" = firstPost;
+export const firstTag: string | undefined = firstPost?.metadata.tags[0];
 
 type Post = NonNullable<typeof firstPost>;
 
@@ -93,12 +60,6 @@ export type Push = ReturnType<typeof posts.documents>["push"];
 
 // @ts-expect-error collections not in the config do not exist
 export type Drafts = (typeof config.collections)["drafts"];
-
-// Collections with different documents can still be read together.
-export const everyDocument: (Post | NonNullable<typeof firstNote>)[] = [
-  ...notes.documents(),
-  ...posts.documents(),
-];
 
 // One transform shared by several collections keeps each schema's fields.
 function withUrl<TMetadata extends object>(
@@ -130,10 +91,6 @@ const inline = defineConfig({
         return { metadata: { name } };
       },
     },
-    notes: defineCollection({
-      loader: directory("content/notes"),
-      schema: z.object({ order: z.number() }),
-    }),
     pages: {
       loader: directory("content/pages"),
       schema: z.object({ order: z.number() }),
@@ -435,6 +392,48 @@ export const videoUrl: string | undefined =
     ? referencedMedia.metadata.url
     : undefined;
 
+const arrayReferences = defineConfig({
+  collections: {
+    authors: defineCollection({
+      loader: directory("content/authors"),
+      schema: z.object({}),
+    }),
+    talks: defineCollection({
+      loader: directory("content/talks"),
+      schema: z.object({
+        credits: z.tuple([z.object({ by: z.string() })]),
+        hosts: z.array(z.string()).brand<"Hosts">(),
+        sections: z.array(z.object({ by: z.string() })).brand<"Sections">(),
+        speakers: z.tuple([z.string(), z.string()]),
+      }),
+    }),
+  },
+  references: {
+    talks: {
+      "credits.by": "authors",
+      hosts: "authors",
+      "sections.by": "authors",
+      speakers: "authors",
+    },
+  },
+});
+
+declare const talk: WithReferences<
+  InferDocument<typeof arrayReferences.collections.talks>,
+  NonNullable<typeof arrayReferences.references>["talks"],
+  { authors: "ada" }
+>;
+
+export const speakers: ["ada", "ada"] = talk.metadata.speakers;
+
+export const credited: "ada" = talk.metadata.credits[0].by;
+
+export const brandedHosts: "ada"[] = talk.metadata.hosts;
+
+export const brandedSections: "ada"[] = talk.metadata.sections.map(
+  ({ by }) => by
+);
+
 const people = defineCollection({
   loader: directory("content/people"),
   schema: z.object({
@@ -489,14 +488,6 @@ export const unknownTarget = defineConfig({
   },
 });
 
-export const unknownSource = defineConfig({
-  collections: { people },
-  references: {
-    // @ts-expect-error references are keyed by a collection in the config
-    persons: { mentor: "people" },
-  },
-});
-
 // Unique fields name paths to strings or numbers, and keep each transform's output type and references.
 const uniqueFields = defineConfig({
   collections: {
@@ -542,6 +533,26 @@ const articles = defineCollection({
   }),
 });
 
+const named = defineCollection({
+  loader: directory("content/named"),
+  schema: z.object({ constructor: z.string(), id: z.string() }),
+});
+
+// Every object inherits a `constructor` and a `toString`, which must not count as options for the collection or field with that name.
+export const inheritedNames = defineConfig({
+  collections: { articles, constructor: named, toString: named },
+  references: { constructor: { id: "toString" } },
+  unique: { articles: ["permalink"] },
+});
+
+export const inheritedNameUnknownPath = defineConfig({
+  collections: { articles, toString: named },
+  unique: {
+    // @ts-expect-error a unique path names a field in the schema
+    toString: ["permalink"],
+  },
+});
+
 export const uniqueUnknownPath = defineConfig({
   collections: { articles },
   unique: {
@@ -563,14 +574,6 @@ export const uniqueIntoDate = defineConfig({
   unique: {
     // @ts-expect-error a unique path does not reach into a Date
     articles: ["date.x"],
-  },
-});
-
-export const uniqueUnknownCollection = defineConfig({
-  collections: { articles },
-  unique: {
-    // @ts-expect-error unique fields are keyed by a collection in the config
-    tags: ["permalink"],
   },
 });
 

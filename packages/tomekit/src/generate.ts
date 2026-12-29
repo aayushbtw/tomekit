@@ -35,7 +35,9 @@ function importPath(from: string, to: string): string {
     .relative(from, to)
     .split(path.sep)
     .join("/")
-    .replace(/\.[cm]?[jt]s$/u, "");
+    .replace(/\.[jt]s$/u, "")
+    // TypeScript doesn't find a `.mts` or `.cts` file by a path without an extension.
+    .replace(/(?<=\.[cm])[jt]s$/u, "js");
 
   return relative.startsWith(".") ? relative : `./${relative}`;
 }
@@ -58,11 +60,11 @@ function typesFile(
 
   return `${HEADER}
 import type { Collection as _Collection, InferDocument as _InferDocument, LookupKey as _LookupKey, WithReferences as _WithReferences, WithSlug as _WithSlug } from "tomekit";
-import type config from ${JSON.stringify(configImport)};
+import type _config from ${JSON.stringify(configImport)};
 
-type _Configs = (typeof config)["collections"];
+type _Configs = (typeof _config)["collections"];
 
-type _References = NonNullable<(typeof config)["references"]>;
+type _References = NonNullable<(typeof _config)["references"]>;
 
 interface _Slugs {
 ${slugs}
@@ -121,11 +123,7 @@ function imageImports(images: readonly string[], directory: string): string {
     .join("");
 }
 
-/**
- * The `tomekit/content` module: one export per collection, so a bundle keeps
- * only the collections it imports, and `collections` for names known at
- * runtime.
- */
+/** One export per collection, so a bundle keeps only the collections it imports. */
 function contentModule(collections: readonly ModuleCollection[]): string {
   const exports = collections.map(
     ({ name, serialized }) =>
@@ -135,7 +133,6 @@ function contentModule(collections: readonly ModuleCollection[]): string {
   const names = collections.map(({ name }) => name).join(",");
 
   // The runtime is inlined, so the file imports nothing but images and runs wherever it is copied or cached.
-  // A bundle drops an unused collection's code and its image imports, but the plugin's generateBundle still emits every image into the client build.
   // Aliased with "_", which no collection name starts with, so a collection can't shadow it.
   return `${HEADER}
 ${imageImports(imagesOf(collections), OUTPUT)}const _createCollection = ${createCollection.toString()};
@@ -148,7 +145,7 @@ export const collections = ${PURE}_createCollections({${names}});
 /**
  * The `tomekit/content-modules` module: a lazy import per module path, so a
  * bundler splits each module into its own chunk and a page loads only its
- * own. `modules` are relative to the root, which is `directory`'s parent.
+ * own. `modules` are relative to the root, the parent of `.tomekit`.
  */
 function modulesModule(modules: readonly string[]): string {
   const importers = modules.map(
@@ -208,11 +205,7 @@ async function writeChanged(file: string, text: string): Promise<boolean> {
   return true;
 }
 
-/**
- * Writes the types for `tomekit/content` to `<directory>/content.d.ts`, only
- * when they changed, so TypeScript does not reload for nothing. Returns
- * whether the file was written.
- */
+/** Unchanged types are left alone, so TypeScript does not reload for nothing. */
 async function writeTypes(
   directory: string,
   configPath: string,
@@ -224,12 +217,6 @@ async function writeTypes(
   );
 }
 
-/** Writes the `tomekit/content` module to `<directory>/content.js`, for code that runs outside Vite. Returns whether the file was written. */
-async function writeModule(directory: string, code: string): Promise<boolean> {
-  return await writeChanged(path.join(directory, "content.js"), code);
-}
-
-/** Writes `tomekit/content-modules` and its types to `<directory>/content-modules.js` and `.d.ts`. */
 async function writeModules(
   directory: string,
   modules: readonly string[]
@@ -245,16 +232,13 @@ async function writeModules(
 
 export {
   contentModule,
-  type GeneratedCollection,
   GENERATED_MODULES,
   imagesOf,
-  type ModuleCollection,
   modulesModule,
   OUTPUT,
   replaceFile,
   valueModuleSource,
   writeChanged,
-  writeModule,
   writeModules,
   writeTypes,
 };

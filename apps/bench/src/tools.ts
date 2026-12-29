@@ -6,6 +6,14 @@ type Tool = (typeof TOOLS)[number];
 
 type Mode = (typeof MODES)[number];
 
+type Json =
+  | boolean
+  | number
+  | string
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
 /** A stage's or phase's time, as tomekit records it. */
 interface Timed {
   ms: number;
@@ -14,7 +22,6 @@ interface Timed {
 
 /** One build's profile: the `detail` of a `tomekit` performance measure, recorded when `TOMEKIT_PROFILE` is set. */
 interface BuildProfile {
-  documents: number;
   ms: number;
   phases: Timed[];
   stages: Timed[];
@@ -46,6 +53,11 @@ function isResult(value: unknown): value is Result {
   return value instanceof Object && "ms" in value && "documents" in value;
 }
 
+/** A `JSON.parse` reviver: JSON has no Infinity, so an edit that timed out was written as `null`. */
+function reviveTimeout(_key: string, value: Json): Json {
+  return value ?? Number.POSITIVE_INFINITY;
+}
+
 function isTool(value: string): value is Tool {
   return TOOLS.some((tool) => tool === value);
 }
@@ -63,6 +75,7 @@ export {
   MODES,
   type Mode,
   type Result,
+  reviveTimeout,
   type Tool,
   TOOLS,
 };

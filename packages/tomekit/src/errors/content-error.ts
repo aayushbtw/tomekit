@@ -37,7 +37,7 @@ class ContentError extends TomekitError {
   /** Relative to the project root, or `undefined` when the entry has no file. */
   readonly file: string | undefined;
   readonly line: number | undefined;
-  /** The entry's slug, or `undefined` when the problem is with a file or a whole collection. */
+  /** The entry's slug, or `undefined` when it isn't known or the problem is with a whole collection. */
   readonly slug: string | undefined;
 
   constructor(subject: ContentSubject, issue: Issue, options?: ErrorOptions) {

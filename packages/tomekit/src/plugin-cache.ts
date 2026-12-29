@@ -330,12 +330,4 @@ class PluginCache {
   }
 }
 
-export {
-  type CacheScope,
-  type KeyParts,
-  PluginCache,
-  type TransformHandler,
-  type TransformHook,
-  type TransformOutput,
-  type Unstorable,
-};
+export { type KeyParts, PluginCache, type TransformOutput, type Unstorable };

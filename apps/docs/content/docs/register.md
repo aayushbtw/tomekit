@@ -60,7 +60,11 @@ Vite imports its config before any plugin runs, so the plugin can't provide `tom
 ```
 
 ```ts title="vite.config.ts"
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
 import { posts } from "tomekit/content";
+import { tomekit } from "tomekit/vite";
+import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [
@@ -69,7 +73,9 @@ export default defineConfig({
       pages: posts.slugs().map((slug) => ({ path: `/posts/${slug}` })),
       prerender: { enabled: true },
     }),
+    viteReact(),
   ],
+  resolve: { tsconfigPaths: true },
 });
 ```
 

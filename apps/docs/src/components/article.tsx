@@ -19,11 +19,9 @@ import { Toc } from "./toc";
 
 interface ArticleProps {
   body: ComponentProps<typeof Prose>["body"];
-  /** Rendered after the body, eg page navigation. */
   children?: ReactNode;
   description: string | undefined;
   headings: ComponentProps<typeof Toc>["headings"];
-  /** The page's slug, for its Markdown actions. */
   slug: string;
   title: string;
 }

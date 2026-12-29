@@ -4,7 +4,6 @@ import { Link, useParams } from "@tanstack/react-router";
 import { DocIcon } from "#/components/doc-icon";
 import { GithubIcon } from "#/components/github-icon";
 import { docLink, homeSlug } from "#/lib/links";
-import { sectionsWithoutIcons } from "#/lib/sections";
 import { site } from "#/lib/site";
 import {
   colors,
@@ -98,8 +97,7 @@ function DocsNav({ nav }: DocsNavProps) {
     <>
       <nav {...stylex.props(typography.xs, styles.nav)}>
         {nav.map(({ pages, section }) => {
-          const withIcons =
-            section === undefined || !sectionsWithoutIcons.includes(section);
+          const withIcons = section === undefined || section === "Guide";
 
           return (
             <div key={section ?? "pages"} {...stylex.props(styles.section)}>
@@ -125,7 +123,7 @@ function DocsNav({ nav }: DocsNavProps) {
       </nav>
       <div {...stylex.props(styles.footer)}>
         <a
-          href="https://github.com/aayushbtw/tomekit"
+          href={site.repository}
           {...stylex.props(typography.sm, styles.github)}
         >
           <GithubIcon />

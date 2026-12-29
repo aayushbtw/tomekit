@@ -87,5 +87,3 @@ transform: ({ body, metadata }) => {
   return { body: document, metadata: { ...metadata, headings } };
 },
 ```
-
-This site does the same.
