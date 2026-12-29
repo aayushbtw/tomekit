@@ -18,13 +18,43 @@ type Serialized =
   | { json: string }
   | { images: readonly string[]; source: string };
 
+/** A Date in a document. */
+interface DateAt {
+  /** The keys down to what holds it, and its own key, as `restoreDates` reads them. */
+  at: string;
+  /** `null` for an invalid Date, as JSON writes it. */
+  time: number | null;
+}
+
+/** A document, which can also be JSON text with some Dates to put back. */
+type SerializedDocument =
+  | Serialized
+  | { dates: readonly DateAt[]; json: string };
+
 /** The name an image's import is bound to. From its path alone, so cached source stays valid; `_` is kept for generated names. */
 function importNameOf(image: string): string {
   return `_image_${hash("sha1", image, "hex").slice(0, 16)}`;
 }
 
-/** Whether `JSON.parse(JSON.stringify(value))` gives the same value back. Checks without building any text. */
-function isJson(value: ContentValue): boolean {
+function dateAt(date: Date, path: readonly string[]): DateAt {
+  const time = date.getTime();
+
+  return {
+    at: `${JSON.stringify(path.slice(0, -1))},${JSON.stringify(path.at(-1))}`,
+    time: Number.isNaN(time) ? null : time,
+  };
+}
+
+/**
+ * Whether `JSON.parse(JSON.stringify(value))` gives the same value back.
+ * Checks without building any text. With `dates`, a Date passes too and is
+ * added there. `path` is one stack shared by the whole walk.
+ */
+function isJson(
+  value: ContentValue,
+  dates?: DateAt[],
+  path: string[] = []
+): boolean {
   if (value === undefined || isImage(value)) {
     return false;
   }
@@ -34,14 +64,38 @@ function isJson(value: ContentValue): boolean {
   }
 
   if (isList(value)) {
-    // `JSON.parse` would read a hole back as `null`.
-    return Array.from({ length: value.length }).every(
-      (_, index) => index in value && isJson(value[index])
-    );
+    for (let index = 0; index < value.length; index += 1) {
+      path.push(String(index));
+
+      // `JSON.parse` would read a hole back as `null`.
+      if (!(index in value && isJson(value[index], dates, path))) {
+        return false;
+      }
+
+      path.pop();
+    }
+
+    return true;
   }
 
   if (isFields(value)) {
-    return Object.values(value).every(isJson);
+    for (const [key, entry] of Object.entries(value)) {
+      path.push(key);
+
+      if (!isJson(entry, dates, path)) {
+        return false;
+      }
+
+      path.pop();
+    }
+
+    return true;
+  }
+
+  if (value instanceof Date && dates !== undefined) {
+    dates.push(dateAt(value, path));
+
+    return true;
   }
 
   return !(
@@ -65,13 +119,38 @@ function sourceOf(serialized: Serialized): string {
     : serialized.source;
 }
 
-/** JavaScript source for an array of serialized values: one `JSON.parse` when every item is JSON. */
-function listSource(items: readonly Serialized[]): string {
+/** JavaScript source for an array of documents: one `JSON.parse` when every item is JSON, and `_restoreDates` around it when any holds Dates. */
+function listSource(items: readonly SerializedDocument[]): string {
   const json = items.flatMap((item) => ("json" in item ? [item.json] : []));
 
-  return json.length === items.length
-    ? `${PURE}JSON.parse(${quoted(`[${json.join(",")}]`)})`
-    : `[${items.map(sourceOf).join(",")}]`;
+  const list =
+    json.length === items.length
+      ? sourceOf({ json: `[${json.join(",")}]` })
+      : `[${items.map(sourceOf).join(",")}]`;
+
+  const byPath = new Map<
+    string,
+    { indexes: number[]; times: DateAt["time"][] }
+  >();
+
+  for (const [index, item] of items.entries()) {
+    for (const { at, time } of "dates" in item ? item.dates : []) {
+      const found = byPath.get(at) ?? { indexes: [], times: [] };
+      found.indexes.push(index);
+      found.times.push(time);
+      byPath.set(at, found);
+    }
+  }
+
+  if (byPath.size === 0) {
+    return list;
+  }
+
+  const dates = [...byPath].map(
+    ([at, { indexes, times }]) => `[${at},${JSON.stringify([indexes, times])}]`
+  );
+
+  return `${PURE}_restoreDates(${list},${sourceOf({ json: `[${dates.join(",")}]` })})`;
 }
 
 function number(value: number): string {
@@ -164,4 +243,26 @@ function serialize(value: ContentValue): Serialized {
   return { images: [...images], source };
 }
 
-export { importNameOf, listSource, PURE, serialize, type Serialized, sourceOf };
+/** Like `serialize`, but Dates don't cost a document its JSON text. */
+function serializeDocument(document: ContentValue): SerializedDocument {
+  const dates: DateAt[] = [];
+
+  if (!isJson(document, dates)) {
+    return serialize(document);
+  }
+
+  const json = JSON.stringify(document);
+
+  return dates.length === 0 ? { json } : { dates, json };
+}
+
+export {
+  importNameOf,
+  listSource,
+  PURE,
+  serialize,
+  type Serialized,
+  serializeDocument,
+  type SerializedDocument,
+  sourceOf,
+};

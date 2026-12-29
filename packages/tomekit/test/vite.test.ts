@@ -766,7 +766,7 @@ export default defineConfig({
 
   it("bundles only the collections a module imports", async () => {
     const project = await createProject({
-      "content/notes/a.md": "---\ntitle: NOTES_ONLY\n---\n",
+      "content/notes/a.md": "---\ndate: 2026-03-27\ntitle: NOTES_ONLY\n---\n",
       "content/posts/hello.md": HELLO,
       "src/main.ts":
         'import { posts } from "tomekit/content";\nexport default posts.slugs();\n',
@@ -776,7 +776,7 @@ import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
 
 export default defineConfig({
   collections: {
-    notes: { loader: directory("content/notes"), schema: z.object({ title: z.string() }) },
+    notes: { loader: directory("content/notes"), schema: z.object({ date: z.coerce.date(), title: z.string() }) },
     posts: { loader: directory("content/posts"), schema: z.object({ title: z.string() }) },
   },
 });
@@ -803,6 +803,7 @@ export default defineConfig({
 
     expect(code).toContain("content/posts/hello.md");
     expect(code).not.toContain("NOTES_ONLY");
+    expect(code).not.toContain("new Date");
   });
 
   it("hashes the images of only the collections a module imports", async () => {
