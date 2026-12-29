@@ -13,6 +13,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { ContentBuilder } from "../src/builder";
+import type { BuilderOptions } from "../src/builder";
 import { ConfigLoadError } from "../src/errors";
 import type { LoadContext } from "../src/index";
 import { isFunction, isObject } from "../src/kind";
@@ -130,6 +131,37 @@ export default defineConfig({
 }
 
 const countedConfig = `globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;\n${config}`;
+
+const watchingEach = `
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    data: {
+      loader: {
+        load: ({ watch }) => {
+          for (let index = 0; index < 50; index += 1) watch(\`data/\${index}.json\`);
+          return { entries: [] };
+        },
+      },
+      schema: z.object({}),
+    },
+  },
+});
+`;
+
+const sharing = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    drafts: { loader: directory("content", { files: ["**/*.md", "!api/**"] }), schema: z.object({}) },
+    posts: { loader: directory("content", { files: ["**/*.{md,yaml}", "!api/**", "!drafts/**"] }), schema: z.object({}) },
+  },
+});
+`;
 
 const watching = `
 import { z } from "zod";
@@ -318,7 +350,10 @@ async function configStarted() {
 
 const HELLO = "---\ntitle: Hello\n---\n";
 
-async function createBuilder(files: Record<string, string | Uint8Array>) {
+async function createBuilder(
+  files: Record<string, string | Uint8Array>,
+  { onWatch }: Pick<BuilderOptions, "onWatch"> = {}
+) {
   onTestFinished(() => {
     globalThis.tomekitGate = undefined;
     globalThis.tomekitImports = 0;
@@ -335,6 +370,7 @@ async function createBuilder(files: Record<string, string | Uint8Array>) {
   const builder = new ContentBuilder({
     configPath: path.join(project.root, "tomekit.config.ts"),
     dev: false,
+    onWatch,
     rebuilds: true,
     root: project.root,
   });
@@ -603,17 +639,7 @@ export default defineConfig({
   it("lets a watcher skip only what every collection watching a folder leaves out", async () => {
     const { builder, project } = await createBuilder({
       "content/posts/hello.md": HELLO,
-      "tomekit.config.ts": `
-import { z } from "zod";
-import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
-
-export default defineConfig({
-  collections: {
-    drafts: { loader: directory("content", { files: ["**/*.md", "!api/**"] }), schema: z.object({}) },
-    posts: { loader: directory("content", { files: ["**/*.md", "!api/**", "!drafts/**"] }), schema: z.object({}) },
-  },
-});
-`,
+      "tomekit.config.ts": sharing,
     });
 
     await builder.load();
@@ -622,6 +648,52 @@ export default defineConfig({
       ignore: [path.join(project.root, "content/api/**")],
       path: path.join(project.root, "content"),
     });
+  });
+
+  it("gives a watcher each file once per build and once after it, however many watch calls a loader makes", async () => {
+    const watched: string[] = [];
+
+    const { builder, project } = await createBuilder(
+      { "tomekit.config.ts": watchingEach },
+      {
+        onWatch: (targets) => {
+          watched.push(...targets.map((target) => target.path));
+        },
+      }
+    );
+
+    await builder.load();
+
+    const first = path.join(project.root, "data/0.json");
+
+    expect(watched.filter((file) => file === first)).toHaveLength(2);
+  });
+
+  it("gives a watcher the patterns every collection shares, also when only one of them loads again", async () => {
+    const ignored: (readonly string[])[] = [];
+
+    const { builder, changed, project } = await createBuilder(
+      { "content/posts/hello.md": HELLO, "tomekit.config.ts": sharing },
+      {
+        onWatch: (targets) => {
+          ignored.push(
+            ...targets.flatMap(({ ignore, path: target }) =>
+              path.basename(target) === "content" ? [ignore] : []
+            )
+          );
+        },
+      }
+    );
+
+    await builder.load();
+    ignored.length = 0;
+    changed("content/posts/only-posts.yaml");
+    await builder.load();
+
+    expect(ignored.length).toBeGreaterThan(0);
+    expect(new Set(ignored.flat())).toStrictEqual(
+      new Set([path.join(project.root, "content/api/**")])
+    );
   });
 
   it("leaves out a document whose reference breaks, until the other collection has the slug", async () => {
