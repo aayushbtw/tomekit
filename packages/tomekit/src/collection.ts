@@ -15,7 +15,8 @@ import {
   UnsupportedImageError,
 } from "./errors";
 import type { ContentSubject } from "./errors";
-import { imageOf } from "./image";
+import { imageOf, imageOfHead } from "./image";
+import type { PathedImage } from "./image";
 import type {
   CollectionConfig,
   Entry,
@@ -31,8 +32,8 @@ import { isLocated, isSlug, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
 import type { Profile } from "./profile";
-import { serialize } from "./serialize";
-import type { Serialized } from "./serialize";
+import { serialize, serializeDocument } from "./serialize";
+import type { SerializedDocument } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
 import type { ValidateResult } from "./validate";
@@ -43,10 +44,20 @@ type FileStat =
   | readonly [relative: string]
   | readonly [relative: string, size: number, mtimeMs: number, ctimeMs: number];
 
+type FilePart = "head" | "whole";
+
+/** A file a transform read, with a hash of the bytes it got, or only its `FileStat` when it couldn't be opened. */
+type FileRead =
+  | readonly [fileStat: FileStat]
+  | readonly [fileStat: FileStat, contentHash: string, part: FilePart];
+
+/** What one build hashed again, by path, part and stats, so a file many documents read is read once. */
+type FileHashes = Map<string, Promise<FileRead | undefined>>;
+
 /** A document as the build needs it: its output, serialized for the generated module, and where it came from. */
 interface BuiltDocument {
   /** `output`, ready to write into the generated module. Empty for a skipped document. */
-  serialized: Serialized;
+  serialized: SerializedDocument;
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
   /** The images a generated module imports, relative to the root. */
@@ -57,15 +68,20 @@ interface BuiltDocument {
   /** The file the body points at, relative to the root, when the body is a module. */
   module: string | undefined;
   output: ContentValue | Skipped;
-  reads: FileStat[];
+  reads: readonly FileRead[];
   /** Computed before the transform, so lookups work whatever it returns. */
   slug: string;
   /** Whether the metadata sets `slug`, rather than the loader choosing it. */
   setsSlug: boolean;
 }
 
+interface CachedEntry {
+  document: BuiltDocument;
+  hash: string;
+}
+
 /** An entry's last result by slug, reused while the entry and the config are unchanged. */
-type EntryCache = Map<string, { document: BuiltDocument; hash: string }>;
+type EntryCache = Map<string, CachedEntry>;
 
 /** One `watch` call's globs, as absolute patterns. */
 interface WatchGroup {
@@ -77,7 +93,7 @@ interface WatchGroup {
 interface CollectionResult {
   /** Slugs of entries with errors, so a reference to one can say why it does not resolve. */
   broken: Set<string>;
-  /** Whether this load added to or removed from the cache, so it needs saving. */
+  /** Whether this load changed the cache, so it needs saving. */
   cacheChanged: boolean;
   /** Every kept document, in the loader's order. Broken entries are left out. */
   documents: BuiltDocument[];
@@ -140,7 +156,7 @@ function fileOf(entry: Entry): ContentValue {
   return file;
 }
 
-function reportedSlugs(issues: LoadResult["issues"] = []): string[] {
+function reportedSlugs(issues: NonNullable<LoadResult["issues"]>): string[] {
   return issues.flatMap(({ slug }) => (isSlug(slug) ? [slug] : []));
 }
 
@@ -170,6 +186,17 @@ function isFileStat(value: unknown): value is FileStat {
   );
 }
 
+function isFileRead(value: unknown): value is FileRead {
+  return (
+    Array.isArray(value) &&
+    isFileStat(value[0]) &&
+    (value.length === 1 ||
+      (value.length === 3 &&
+        isString(value[1]) &&
+        (value[2] === "head" || value[2] === "whole")))
+  );
+}
+
 function fileStatOf(file: string, stats: Stats | undefined): FileStat {
   return stats === undefined
     ? [file]
@@ -191,55 +218,125 @@ function isUnchanged(fileStat: FileStat, stats: Stats | undefined): boolean {
   );
 }
 
-async function areUnchanged(
-  reads: readonly FileStat[],
-  root: string
-): Promise<boolean> {
-  const stats = await Promise.all(
-    reads.map(async ([file]) => await statIfPresent(path.resolve(root, file)))
+// Past a JPEG's EXIF block, which holds up to 64 KB and comes before its size.
+const HEAD_BYTES = 128 * 1024;
+
+async function readPart(handle: FileHandle, part: FilePart): Promise<Buffer> {
+  if (part === "whole") {
+    return await handle.readFile();
+  }
+
+  const { buffer, bytesRead } = await handle.read(
+    Buffer.allocUnsafe(HEAD_BYTES),
+    // An explicit position leaves the handle at the start, so `readFile` still reads the whole file.
+    { position: 0 }
   );
 
-  return reads.every((read, index) => isUnchanged(read, stats[index]));
+  return buffer.subarray(0, bytesRead);
 }
 
-function isFresh(
-  document: BuiltDocument,
-  root: string
-): true | Promise<boolean> {
-  return document.reads.length === 0 || areUnchanged(document.reads, root);
+function fileReadOf(
+  file: string,
+  stats: Stats,
+  bytes: Buffer,
+  part: FilePart
+): FileRead {
+  return [fileStatOf(file, stats), hash("sha1", bytes, "base64"), part];
 }
 
-async function statThenRead(
-  handle: FileHandle,
-  encoding: "utf-8" | undefined
-): Promise<[Stats, Uint8Array | string]> {
-  const stats = await handle.stat();
+async function readAgain(
+  root: string,
+  file: string,
+  part: FilePart
+): Promise<FileRead | undefined> {
+  try {
+    const handle = await open(path.resolve(root, file));
 
-  const contents =
-    encoding === undefined
-      ? await handle.readFile()
-      : await handle.readFile(encoding);
+    try {
+      const stats = await handle.stat();
 
-  return [stats, contents];
+      return fileReadOf(file, stats, await readPart(handle, part), part);
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return undefined;
+  }
 }
+
+/** `read` with the file's stats as they are now, or `undefined` when its contents changed. */
+async function unchangedRead(
+  read: FileRead,
+  root: string,
+  hashes: FileHashes
+): Promise<FileRead | undefined> {
+  const [fileStat, contentHash, part] = read;
+  const [file, size] = fileStat;
+  const stats = await statIfPresent(path.resolve(root, file));
+
+  if (isUnchanged(fileStat, stats)) {
+    return read;
+  }
+
+  if (part === undefined || stats === undefined || stats.size !== size) {
+    return undefined;
+  }
+
+  const key = JSON.stringify([...fileStatOf(file, stats), part]);
+  const pending = hashes.get(key) ?? readAgain(root, file, part);
+  hashes.set(key, pending);
+  const current = await pending;
+
+  // The hash alone can't tell: a head can stay the same while the size, which the result may depend on, changes.
+  return current?.[0][1] === size && current[1] === contentHash
+    ? current
+    : undefined;
+}
+
+/** `reads` itself when no stat changed, a copy with the new stats when the contents are still the same, or `undefined`. */
+async function unchangedReads(
+  reads: readonly FileRead[],
+  root: string,
+  hashes: FileHashes
+): Promise<readonly FileRead[] | undefined> {
+  const current = await Promise.all(
+    reads.map(async (read) => await unchangedRead(read, root, hashes))
+  );
+
+  if (current.every((read, index) => read === reads[index])) {
+    return reads;
+  }
+
+  const unchanged = current.filter((read) => read !== undefined);
+
+  return unchanged.length === reads.length ? unchanged : undefined;
+}
+
+/** Opens a file, gives it to `read`, and records the bytes that decided the contents, so the transform reruns when they change. */
+type FileReader = <TContents>(
+  file: string,
+  read: (
+    handle: FileHandle,
+    size: number
+  ) => Promise<{ bytes: Buffer; contents: TContents; part: FilePart }>
+) => Promise<TContents>;
 
 function fileReader(
   root: string,
-  recorded: Map<string, FileStat>,
+  recorded: Map<string, FileRead>,
   readFiles: Set<string>
-): TransformContext["readFile"] {
-  function record(relative: string, stats: Stats | undefined) {
-    if (!recorded.has(relative)) {
-      recorded.set(relative, fileStatOf(relative, stats));
+): FileReader {
+  // Reads that got different bytes are all kept, so no later file matches a result made from a mix.
+  function record(read: FileRead) {
+    const [[relative, size], contentHash, part] = read;
+    const key = JSON.stringify([relative, size, contentHash, part]);
+
+    if (!recorded.has(key)) {
+      recorded.set(key, read);
     }
   }
 
-  function readFile(file: string): Promise<Uint8Array>;
-  function readFile(file: string, encoding: "utf-8"): Promise<string>;
-  async function readFile(
-    file: string,
-    encoding?: "utf-8"
-  ): Promise<Uint8Array | string> {
+  return async (file, read) => {
     const absolute = path.resolve(root, file);
     const relative = path.relative(root, absolute);
     readFiles.add(absolute);
@@ -249,27 +346,47 @@ function fileReader(
     try {
       handle = await open(absolute);
     } catch (error) {
-      record(relative, await statIfPresent(absolute));
+      record([fileStatOf(relative, await statIfPresent(absolute))]);
 
       throw isMissing(error) ? new MissingFileError(file, error) : error;
     }
 
     try {
-      const [stats, contents] = await statThenRead(handle, encoding);
-      record(relative, stats);
+      const stats = await handle.stat();
+      const { bytes, contents, part } = await read(handle, stats.size);
+      record(fileReadOf(relative, stats, bytes, part));
 
       return contents;
     } finally {
       await handle.close();
     }
+  };
+}
+
+function wholeFileReader(readWith: FileReader): TransformContext["readFile"] {
+  function readFile(file: string): Promise<Uint8Array>;
+  function readFile(file: string, encoding: "utf-8"): Promise<string>;
+  async function readFile(
+    file: string,
+    encoding?: "utf-8"
+  ): Promise<Uint8Array | string> {
+    return await readWith<Uint8Array | string>(file, async (handle) => {
+      const bytes = await readPart(handle, "whole");
+
+      return {
+        bytes,
+        contents: encoding === undefined ? bytes : bytes.toString(encoding),
+        part: "whole",
+      };
+    });
   }
 
   return readFile;
 }
 
-/** `image()` for an entry: reads through `readFile`, so the transform reruns when the image changes. */
+/** `image()` for an entry. Reads only the start of a file when that holds the image's size. */
 function imageReader(
-  readFile: TransformContext["readFile"],
+  readWith: FileReader,
   root: string,
   file: FileInfo | undefined
 ): TransformContext["image"] {
@@ -279,17 +396,36 @@ function imageReader(
   async function image(request: string) {
     const absolute = path.resolve(base, request);
     const relative = path.relative(root, absolute).split(path.sep).join("/");
-    let bytes: Uint8Array;
+    let contents: PathedImage | Uint8Array;
 
     try {
-      bytes = await readFile(absolute);
+      contents = await readWith<PathedImage | Uint8Array>(
+        absolute,
+        async (handle, size) => {
+          if (size > HEAD_BYTES) {
+            const head = await readPart(handle, "head");
+            const settled = imageOfHead(head, request, relative);
+
+            // Nothing after the head was used, so a hash of the head covers the result.
+            if (settled !== undefined) {
+              return { bytes: head, contents: settled, part: "head" };
+            }
+          }
+
+          const bytes = await readPart(handle, "whole");
+
+          return { bytes, contents: bytes, part: "whole" };
+        }
+      );
     } catch (error) {
       throw error instanceof MissingFileError
         ? new MissingImageError(request, relative, error.cause)
         : error;
     }
 
-    return imageOf(bytes, request, relative);
+    return contents instanceof Uint8Array
+      ? imageOf(contents, request, relative)
+      : contents;
   }
 
   return image;
@@ -328,19 +464,22 @@ function malformed(
   return undefined;
 }
 
-/** Drops slugs the loader no longer returns. Returns whether the cache differs from `before`. */
+/** Drops slugs a load without issues no longer returns. Returns whether the cache differs from `before`. */
 function pruneCache(
   cache: EntryCache,
   before: EntryCache,
-  entries: readonly Entry[]
+  { entries, issues }: LoadResult
 ): boolean {
-  const present = new Set(
-    entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
-  );
+  // An issue can stand for entries that return once it is fixed, eg all of a `file()` with a syntax error.
+  if ((issues ?? []).length === 0) {
+    const present = new Set(
+      entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
+    );
 
-  for (const slug of cache.keys()) {
-    if (!present.has(slug)) {
-      cache.delete(slug);
+    for (const slug of cache.keys()) {
+      if (!present.has(slug)) {
+        cache.delete(slug);
+      }
     }
   }
 
@@ -386,8 +525,8 @@ interface Transformed {
   moduleText: string | undefined;
   module: string | undefined;
   output: ContentValue | Skipped;
-  reads: FileStat[];
-  serialized: Serialized;
+  reads: readonly FileRead[];
+  serialized: SerializedDocument;
 }
 
 /** Runs `transform` on a source and builds its document. Throws what `transform` threw, or why its result can't be used. */
@@ -408,16 +547,16 @@ async function transformSource(
   }
 ): Promise<Transformed> {
   profile?.run("transform");
-  const recorded = new Map<string, FileStat>();
-  const readFile = fileReader(root, recorded, readFiles);
+  const recorded = new Map<string, FileRead>();
+  const readWith = fileReader(root, recorded, readFiles);
 
   const result: unknown = await timed(profile, "transform", () =>
     collection.transform
       ? collection.transform(source, {
           collection: name,
           dev,
-          image: imageReader(readFile, root, source.file),
-          readFile,
+          image: imageReader(readWith, root, source.file),
+          readFile: wholeFileReader(readWith),
           skip,
         })
       : {}
@@ -453,7 +592,9 @@ async function transformSource(
     throw new MissingModuleError(moduleSource.path);
   }
 
-  const serialized = timed(profile, "serialize", () => serialize(document));
+  const serialized = timed(profile, "serialize", () =>
+    serializeDocument(document)
+  );
 
   return {
     moduleImages,
@@ -585,6 +726,7 @@ async function loadEntry(
     broken,
     cache,
     dev,
+    hashes,
     profile,
     readFiles,
     root,
@@ -593,6 +735,7 @@ async function loadEntry(
     broken: boolean;
     cache?: EntryCache;
     dev: boolean;
+    hashes: FileHashes;
     profile?: Profile;
     readFiles: Set<string>;
     root: string;
@@ -618,15 +761,36 @@ async function loadEntry(
   const locate = isLocated(entry) ? entry[LOCATE] : undefined;
   let cached = broken ? undefined : cache?.get(entry.slug);
 
-  // With the current `locate`, not the cached one: the same data can sit on a different line after an edit.
-  function reuse(document: BuiltDocument): EntryResult {
+  /** The cached result, or `undefined` when a file its transform read changed. */
+  async function reuse({
+    document,
+    hash: cachedHash,
+  }: CachedEntry): Promise<EntryResult | undefined> {
+    const { reads: before } = document;
+
+    const reads =
+      before.length === 0 ? before : await unchangedReads(before, root, hashes);
+
+    if (reads === undefined) {
+      return undefined;
+    }
+
+    // Saves the new stats, so the next build doesn't hash the files again.
+    if (reads !== before) {
+      cache?.set(entry.slug, {
+        document: { ...document, reads },
+        hash: cachedHash,
+      });
+    }
+
     profile?.reuse("transform");
 
-    for (const [relative] of document.reads) {
+    for (const [[relative]] of reads) {
       readFiles.add(path.resolve(root, relative));
     }
 
-    return { document: { ...document, locate } };
+    // With the current `locate`, not the cached one: the same data can sit on a different line after an edit.
+    return { document: { ...document, locate, reads } };
   }
 
   if (
@@ -634,10 +798,10 @@ async function loadEntry(
     cached !== undefined &&
     stableEntryHashes.get(entry) === cached.hash
   ) {
-    const fresh = isFresh(cached.document, root);
+    const reused = await reuse(cached);
 
-    if (fresh === true || (await fresh)) {
-      return reuse(cached.document);
+    if (reused !== undefined) {
+      return reused;
     }
 
     cached = undefined;
@@ -662,10 +826,10 @@ async function loadEntry(
         );
 
   if (cached !== undefined && cached.hash === entryHash) {
-    const fresh = isFresh(cached.document, root);
+    const reused = await reuse(cached);
 
-    if (fresh === true || (await fresh)) {
-      return reuse(cached.document);
+    if (reused !== undefined) {
+      return reused;
     }
   }
 
@@ -690,6 +854,7 @@ async function loadCollection(
   {
     cache,
     dev = false,
+    hashes = new Map(),
     onWatch,
     profile,
     readFiles = new Set(),
@@ -698,6 +863,8 @@ async function loadCollection(
   }: {
     cache?: EntryCache;
     dev?: boolean;
+    /** Shared by the collections of one build. */
+    hashes?: FileHashes;
     onWatch?: (group: WatchGroup) => void;
     profile?: Profile;
     readFiles?: Set<string>;
@@ -780,14 +947,16 @@ async function loadCollection(
     };
   }
 
-  const errors = (loaded.issues ?? []).map(
+  const issues = loaded.issues ?? [];
+
+  const errors = issues.map(
     ({ cause, file, slug, ...issue }) =>
       new ContentError({ collection: name, file, slug }, issue, { cause })
   );
 
   // An entry a loader reported an issue for is still validated, so all of its problems show, but it is left out.
   const reported = new Set(
-    (loaded.issues ?? []).map(({ file, slug }) =>
+    issues.map(({ file, slug }) =>
       file === undefined ? `slug:${slug}` : `file:${file}`
     )
   );
@@ -812,6 +981,7 @@ async function loadCollection(
         broken: reported.has(key),
         cache,
         dev,
+        hashes,
         profile,
         readFiles,
         root,
@@ -820,8 +990,7 @@ async function loadCollection(
     })
   );
 
-  const cacheChanged =
-    cache !== undefined && pruneCache(cache, before, loaded.entries);
+  const cacheChanged = cache !== undefined && pruneCache(cache, before, loaded);
 
   const bySlug = new Map<string, BuiltDocument>();
   const broken = new Set<string>();
@@ -857,7 +1026,7 @@ async function loadCollection(
   }
 
   return {
-    broken: new Set([...broken, ...reportedSlugs(loaded.issues)]),
+    broken: new Set([...broken, ...reportedSlugs(issues)]),
     cacheChanged,
     documents: [...bySlug.values()],
     errors,
@@ -873,9 +1042,12 @@ export {
   type BuiltDocument,
   type CollectionResult,
   type EntryCache,
+  type FileHashes,
+  type FileRead,
   type FileStat,
   fileStatOf,
   isFile,
+  isFileRead,
   isFileStat,
   isUnchanged,
   loadCollection,

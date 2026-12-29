@@ -758,7 +758,6 @@ export {
   TransformResultError,
   UncacheablePluginError,
   UnknownTransformFieldError,
-  UnserializableInstanceError,
   UnserializableValueError,
   UnsupportedImageError,
 } from "./errors";

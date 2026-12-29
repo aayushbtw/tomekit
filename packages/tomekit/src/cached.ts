@@ -295,7 +295,8 @@ function cached(input: Plugin | { name: string }): Plugin {
       async handler(code, id, options): Promise<TransformOutput> {
         const cache = await cacheOf(this.environment);
 
-        if (cache === undefined) {
+        // Vite also passes virtual ids, which name no file to store a result for.
+        if (cache === undefined || !path.isAbsolute(id)) {
           return await transform.handler.call(this, code, id, options);
         }
 
@@ -320,7 +321,6 @@ function cached(input: Plugin | { name: string }): Plugin {
           member === undefined ? cache.set(id, code, result) : { member };
 
         if (reason !== undefined) {
-          cache.delete(id);
           const { config, logger } = this.environment;
           warn(
             logger,

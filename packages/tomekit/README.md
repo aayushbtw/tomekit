@@ -91,6 +91,10 @@ The package ships a guide for coding agents, matching the installed version. Set
 
 Vite 8, TypeScript 7 and Node 24, or later.
 
+## Credits
+
+The docs site's design is based on [Audio](https://audio.raphaelsalaja.com) by [Raphael Salaja](https://github.com/raphaelsalaja).
+
 ## License
 
 MIT

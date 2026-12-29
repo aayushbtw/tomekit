@@ -74,6 +74,45 @@ function withImagePath<TFields extends object>(
   return { ...fields, [IMAGE_PATH]: file };
 }
 
+/** Whether the pixels start within `head`, after no EXIF chunk that could turn them. A PNG's EXIF chunk always comes before its pixels. */
+function isPngSettled(head: Buffer): boolean {
+  let offset = 8;
+
+  while (offset + 8 <= head.length) {
+    const type = head.toString("latin1", offset + 4, offset + 8);
+
+    if (type === "IDAT" || type === "eXIf") {
+      return type === "IDAT";
+    }
+
+    // The chunk's length, plus its length, type and checksum fields.
+    offset += head.readUInt32BE(offset) + 12;
+  }
+
+  return false;
+}
+
+/** Whether the whole file must have the size image-size read from `head`. */
+function isSettled(head: Buffer, format: ImageInfo["format"]): boolean {
+  switch (format) {
+    // Read from fixed offsets, or for a JPEG segment by segment up to the size, which fails when `head` ends before it.
+    case "gif":
+    case "jpg":
+    case "webp": {
+      return true;
+    }
+
+    case "png": {
+      return isPngSettled(head);
+    }
+
+    // An AVIF's rotation, or an SVG's root tag, can come after `head` without image-size failing.
+    default: {
+      return false;
+    }
+  }
+}
+
 /**
  * The image in `bytes`. Throws `UnsupportedImageError` when its size can't be
  * read or browsers don't show it.
@@ -121,4 +160,27 @@ function imageOf(
   };
 }
 
-export { type ImageInfo, imageOf, imagePathOf, isImage, withImagePath };
+/** The image in a file that starts with `head`, or `undefined` when only the whole file can tell. */
+function imageOfHead(
+  head: Buffer,
+  request: string,
+  file: string
+): PathedImage | undefined {
+  try {
+    const image = imageOf(head, request, file);
+
+    return isSettled(head, image.format) ? image : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export {
+  type ImageInfo,
+  imageOf,
+  imageOfHead,
+  imagePathOf,
+  isImage,
+  type PathedImage,
+  withImagePath,
+};

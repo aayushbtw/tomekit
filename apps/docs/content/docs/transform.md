@@ -174,6 +174,8 @@ Each collection that uses `withUrl` keeps its own schema's fields, plus `url`.
 
 tomekit keeps each transform's result in `.tomekit/cache`, so the next build, dev server, `tomekit build` or `tomekit/register` run calls `transform` only for entries whose slug, `file`, metadata or body changed, or whose transform read a file with `readFile` or an image with `image` that changed.
 
+A file it read counts as changed when its contents did, not when only its modified time did. So in CI, restore `.tomekit/cache` from the last build before you build, and entries that didn't change since then keep their results, also when the checkout is in another folder.
+
 Every result is thrown away when any of these change:
 
 - `tomekit.config.ts`, or a file it imports

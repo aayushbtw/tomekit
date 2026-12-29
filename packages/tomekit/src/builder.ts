@@ -11,6 +11,7 @@ import type {
   BuiltDocument,
   CollectionResult,
   EntryCache,
+  FileHashes,
   WatchGroup,
 } from "./collection";
 import { configIssues } from "./config";
@@ -575,6 +576,8 @@ class ContentBuilder {
 
     profile?.lap("config");
 
+    const hashes: FileHashes = new Map();
+
     const loaded = await Promise.all(
       Object.entries(config.collections).map(async ([name, collection]) => {
         // Without a transform, the cache would only skip validating and serializing, which cost less than reading and writing it.
@@ -594,6 +597,7 @@ class ContentBuilder {
           (await loadCollection(name, collection, root, {
             cache,
             dev,
+            hashes,
             onWatch: (group) => {
               // A load that a newer one replaced can still be running.
               if (

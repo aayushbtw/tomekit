@@ -1,8 +1,4 @@
-import {
-  MisplacedModuleError,
-  UnserializableInstanceError,
-  UnserializableValueError,
-} from "./errors";
+import { MisplacedModuleError, UnserializableValueError } from "./errors";
 import {
   isBigInt,
   isFunction,
@@ -211,7 +207,12 @@ function assertValueAt(
   }
 
   if (!isWritable(boxed)) {
-    throw new UnserializableInstanceError(classNameOf(boxed), formatPath(path));
+    const className = classNameOf(boxed);
+
+    throw new UnserializableValueError(
+      className === "" ? "an object" : `an instance of ${className}`,
+      formatPath(path)
+    );
   }
 
   if (isWholeValue(value)) {

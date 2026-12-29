@@ -1345,6 +1345,28 @@ describe("the cache in .tomekit", () => {
     expect(edited.code).toContain('"two!"');
   });
 
+  it("reruns no transform in another copy of the project that has its cache", async () => {
+    const files = {
+      "snippets/hello.ts": "one",
+      "tomekit.config.ts": reading,
+    };
+
+    const { root } = await createCachedProject(files);
+    const cold = await buildInNewProcess(root);
+
+    const cache = ".tomekit/cache/build/posts.json";
+
+    const copy = await createCachedProject({
+      ...files,
+      [cache]: await readFile(path.join(root, cache)),
+    });
+
+    await expect(buildInNewProcess(copy.root)).resolves.toStrictEqual({
+      ...cold,
+      transforms: 0,
+    });
+  });
+
   it("reruns in a new process only the transform whose image was replaced", async () => {
     const { root, write } = await createCachedProject({
       "content/posts/cover.png": png(1200, 630),
@@ -1407,6 +1429,26 @@ describe("the cache in .tomekit", () => {
 
     expect(built.transforms).toBe(2);
     expect(rebuiltInDev.transforms).toBe(0);
+  });
+
+  it("reruns no transform in a new process after a build with a syntax error in a `file()`", async () => {
+    const authors = "- slug: ada\n  title: Ada\n- slug: alan\n  title: Alan\n";
+
+    const { root, write } = await createCachedProject({
+      "data/authors.yaml": authors,
+      "tomekit.config.ts": transforming
+        .replace('directory("content/posts")', 'file("data/authors.yaml")')
+        .replace("directory }", "file }"),
+    });
+
+    const cold = await buildInNewProcess(root);
+    await write({ "data/authors.yaml": `${authors}- slug: [\n` });
+    await buildInNewProcess(root);
+    await write({ "data/authors.yaml": authors });
+    const fixed = await buildInNewProcess(root);
+
+    expect(cold.transforms).toBe(2);
+    expect(fixed).toStrictEqual({ ...cold, transforms: 0 });
   });
 
   it("builds as if there were no cache when its file is broken", async () => {

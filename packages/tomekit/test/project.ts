@@ -66,6 +66,48 @@ function png(width: number, height: number): Uint8Array {
   ]);
 }
 
+function chunk(type: string, data: readonly number[]): number[] {
+  return [
+    ...bigEndian(data.length, 4),
+    ...new TextEncoder().encode(type),
+    ...data,
+    ...bigEndian(0, 4),
+  ];
+}
+
+// Big-endian TIFF with one entry: orientation (274), one short (3), 6 for a quarter turn.
+const SIDEWAYS_EXIF = [
+  ...new TextEncoder().encode("MM"),
+  ...bigEndian(42, 2),
+  ...bigEndian(8, 4),
+  ...bigEndian(1, 2),
+  ...bigEndian(274, 2),
+  ...bigEndian(3, 2),
+  ...bigEndian(1, 4),
+  ...bigEndian(6, 2),
+  ...bigEndian(0, 2),
+];
+
+/** A PNG with pixels after `textBytes` of text. EXIF turns it a quarter when `sideways`. */
+function pngWithPixels(
+  width: number,
+  height: number,
+  { sideways = false, textBytes = 100 } = {}
+): Uint8Array {
+  return Uint8Array.from([
+    ...png(width, height),
+    ...chunk(
+      "tEXt",
+      Array.from({ length: textBytes }, () => 65)
+    ),
+    ...(sideways ? chunk("eXIf", SIDEWAYS_EXIF) : []),
+    ...chunk(
+      "IDAT",
+      Array.from({ length: 100 }, () => 0)
+    ),
+  ]);
+}
+
 // Start of image, then a baseline frame header.
 const JPEG_START = [0xff, 0xd8, 0xff, 0xc0];
 
@@ -80,4 +122,4 @@ function jpeg(width: number, height: number): Uint8Array {
   ]);
 }
 
-export { createProject, jpeg, png, SOURCE };
+export { createProject, jpeg, png, pngWithPixels, SIDEWAYS_EXIF, SOURCE };

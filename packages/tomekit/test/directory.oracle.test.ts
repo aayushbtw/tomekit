@@ -1044,6 +1044,16 @@ function selectionStates(plan: TreePlan): string[] {
   when([...files.keys()].some(hasDot), "dot named");
   when(globstar && skipped.some(([at]) => hasDot(at)), "dot left out");
   when(
+    patterns.includes("**/.*") &&
+      [...filesOf(plan).keys()].some(
+        (at) =>
+          !included.has(at) &&
+          at.slice(at.lastIndexOf("/") + 1).startsWith(".") &&
+          ancestors(at).some(hasDot)
+      ),
+    "dot file in unnamed dot folder"
+  );
+  when(
     reached.some(({ linked }) => linked),
     "linked named"
   );
@@ -1280,6 +1290,14 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
         enters: ["extension case"],
         name: "extension case",
       },
+      {
+        build: (base) => ({
+          files: list("**/.*"),
+          tree: withNodes(base.tree, [file("sub/.e", ".d.md")]),
+        }),
+        enters: ["dot file in unnamed dot folder"],
+        name: "dot file in unnamed dot folder",
+      },
     ],
     fixedSeeds: SEEDS,
     measured: ["file link", "folder matched", "default files", "one pattern"],
@@ -1287,6 +1305,7 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
     states: [
       "dot named",
       "dot left out",
+      "dot file in unnamed dot folder",
       "linked named",
       "linked left out",
       "unreadable",
@@ -1589,7 +1608,7 @@ oracleProperty<SelectionHistory, Map<string, string>, TreePlan>({
   id: "directory/slug",
   law: {
     authority:
-      'apps/docs/content/docs/collections.md, "Files in a directory": "The slug is the frontmatter\'s `slug`, or the file\'s path without the extension"; the `directory` JSDoc: "without the extension, eg `guides/setup`".',
+      'apps/docs/content/docs/collections.md, "Files in a directory": "The slug is the metadata\'s `slug`, or the file\'s path without the extension"; the `directory` JSDoc: "without the extension, eg `guides/setup`".',
     limits:
       "Judges the slug of each entry `load` returns, not which entries it returns. No dot-named file without a further extension. Frontmatter slugs from a fixed list. Data files and the `slug` option are judged by `directory.test.ts`.",
     statement:
@@ -2063,7 +2082,7 @@ oracleProperty<ReloadHistory, undefined, ReloadPlan>({
     limits:
       "Compares a rebuilding load with a fresh load after each step, so it says nothing about which files load: the selection law owns that. Steps change files and symlinks, not folders or permissions on their own; a write makes an unreadable file readable. Which files a reload reads again, and whether it reuses an unchanged file's entry, is not judged. A read error that clears while the file's size and times stay the same, eg `EMFILE`, can't be made on a real disk, so whether the parse cache keeps one is not judged.",
     statement:
-      "For every sequence of writes, deletes, renames and symlink retargets, a rebuilding load (one loader, its context marked the way a builder that loads again marks it) returns the same entries, issues and warnings as a fresh load. Issue #7 moved the parse cache from `dev` to rebuilding, so `vite build --watch` reuses it too.",
+      "For every sequence of writes, deletes, renames and symlink retargets, a rebuilding load (one loader, its context marked the way a builder that loads again marks it) returns the same entries, issues and warnings as a fresh load.",
   },
   model: () => undefined,
   owns: ["src/directory.ts#directory"],
