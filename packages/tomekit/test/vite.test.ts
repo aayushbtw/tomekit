@@ -3,7 +3,13 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { build, createLogger, createServer } from "vite";
-import type { HotPayload, ServerOptions, ViteDevServer } from "vite";
+import type {
+  BuildOptions,
+  HotPayload,
+  Plugin,
+  ServerOptions,
+  ViteDevServer,
+} from "vite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { tomekit } from "../src/vite";
@@ -99,31 +105,53 @@ const IMAGE_FILES = {
   "tomekit.config.ts": imageConfig,
 };
 
-/** A build with assets as files, never inlined, so each image keeps its URL. */
-async function bundleImages(root: string, input: string, ssr: boolean) {
-  const output = await build({
-    build: {
-      assetsInlineLimit: 0,
-      rolldownOptions: { input },
-      ssr,
-      write: false,
-    },
+interface BuildOnceOptions extends Pick<
+  BuildOptions,
+  "assetsInlineLimit" | "ssr"
+> {
+  input: string;
+  plugins: Plugin[];
+  root: string;
+}
+
+async function buildOnce({
+  input,
+  plugins,
+  root,
+  ...options
+}: BuildOnceOptions) {
+  const result = await build({
+    build: { ...options, rolldownOptions: { input }, write: false },
     configFile: false,
     logLevel: "silent",
-    plugins: [tomekit()],
+    plugins,
     root,
   });
 
-  const chunks = [output]
+  const output = [result]
     .flat()
-    .flatMap((result) => ("output" in result ? result.output : []));
+    .flatMap((bundle) => ("output" in bundle ? bundle.output : []));
+
+  const chunks = output.filter((file) => file.type === "chunk");
 
   return {
-    assets: chunks.flatMap((chunk) =>
-      chunk.type === "asset" ? [chunk.fileName] : []
+    assets: output.flatMap((file) =>
+      file.type === "asset" ? [file.fileName] : []
     ),
-    code: chunks.map((chunk) => ("code" in chunk ? chunk.code : "")).join("\n"),
+    chunks,
+    code: chunks.map((chunk) => chunk.code).join("\n"),
   };
+}
+
+/** A build with assets as files, never inlined, so each image keeps its URL. */
+async function bundleImages(root: string, input: string, ssr: boolean) {
+  return await buildOnce({
+    assetsInlineLimit: 0,
+    input,
+    plugins: [tomekit()],
+    root,
+    ssr,
+  });
 }
 
 function pages(...metadata: object[]) {
@@ -703,23 +731,12 @@ export default defineConfig({
 `,
     });
 
-    const output = await build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
+    const { code } = await buildOnce({
+      input: "src/main.ts",
       plugins: [tomekit()],
       root: project.root,
+      ssr: true,
     });
-
-    const code = [output]
-      .flat()
-      .flatMap((result) => ("output" in result ? result.output : []))
-      .map((chunk) => ("code" in chunk ? chunk.code : ""))
-      .join("\n");
 
     expect(code).toContain("content/posts/hello.md");
     expect(code).not.toContain("NOTES_ONLY");
@@ -768,22 +785,12 @@ export default async () => (await importModule(posts.get("hello").body)).default
       "tomekit.config.ts": moduleConfig,
     });
 
-    const output = await build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
+    const { chunks } = await buildOnce({
+      input: "src/main.ts",
       plugins: [tomekit()],
       root: project.root,
+      ssr: true,
     });
-
-    const chunks = [output]
-      .flat()
-      .flatMap((result) => ("output" in result ? result.output : []))
-      .flatMap((chunk) => ("code" in chunk ? [chunk] : []));
 
     const entry = chunks.find((chunk) => chunk.isEntry);
     const body = chunks.find((chunk) => chunk.code.includes("HELLO_BODY"));
@@ -821,14 +828,8 @@ export default defineConfig({
 `,
     });
 
-    const output = await build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
+    const { chunks } = await buildOnce({
+      input: "src/main.ts",
       plugins: [
         tomekit(),
         {
@@ -840,12 +841,8 @@ export default defineConfig({
         },
       ],
       root: project.root,
+      ssr: true,
     });
-
-    const chunks = [output]
-      .flat()
-      .flatMap((result) => ("output" in result ? result.output : []))
-      .flatMap((chunk) => ("code" in chunk ? [chunk] : []));
 
     const entry = chunks.find((chunk) => chunk.isEntry);
     const value = chunks.find((chunk) => chunk.code.includes("VALUE_BODY"));
@@ -865,23 +862,12 @@ export default defineConfig({
       "tomekit.blog.ts": config,
     });
 
-    const output = await build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
+    const { code } = await buildOnce({
+      input: "src/main.ts",
       plugins: [tomekit({ config: "tomekit.blog.ts", root: ".." })],
       root: path.join(project.root, "app"),
+      ssr: true,
     });
-
-    const code = [output]
-      .flat()
-      .flatMap((result) => ("output" in result ? result.output : []))
-      .map((chunk) => ("code" in chunk ? chunk.code : ""))
-      .join("\n");
 
     expect(code).toContain("content/posts/hello.md");
     await expect(
@@ -896,16 +882,11 @@ export default defineConfig({
       "tomekit.config.ts": config,
     });
 
-    const result = build({
-      build: {
-        rolldownOptions: { input: "src/main.ts" },
-        ssr: true,
-        write: false,
-      },
-      configFile: false,
-      logLevel: "silent",
+    const result = buildOnce({
+      input: "src/main.ts",
       plugins: [tomekit()],
       root: project.root,
+      ssr: true,
     });
 
     await expect(result).rejects.toThrow("1 content file has errors:");
