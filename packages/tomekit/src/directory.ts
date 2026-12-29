@@ -38,12 +38,19 @@ function rebuilds(context: LoadContext): boolean {
 /** `..`, or an absolute path at the start of the pattern or of a brace or extglob alternative, which `glob` reads outside the folder while `watch` joins it onto the folder. */
 const LEAVES_FOLDER = /\.\.|(?:^!?|[{,(|])(?:[/\\]|[a-z]:)/iu;
 
-const GLOB_ESCAPE = /\[(?:(?<character>[*?[(])|\$(?<brace>\{))\]/gu;
+const GLOB_ESCAPE = /\[(?:(?<character>[*?[(])|\$(?<brace>\{)|"(?<bang>!))\]/gu;
 
-/** A glob that matches only `literal`. Not `\\`, which `matchesGlob` reads as `/`, and `[$` for `{`, since braces expand before classes are read. */
+/** Braces expand before classes are read unless `$` comes first, and `[!` negates. */
+const CLASS_ESCAPES = new Map([
+  ["!", '["!]'],
+  ["{", "[${]"],
+]);
+
+/** A glob that matches only `literal`. Not `\\`, which `matchesGlob` reads as `/`. */
 function escapeGlob(literal: string): string {
-  return literal.replaceAll(/[*?[({]/gu, (character) =>
-    character === "{" ? "[${]" : `[${character}]`
+  return literal.replaceAll(
+    /^!|[*?[({]/gu,
+    (character) => CLASS_ESCAPES.get(character) ?? `[${character}]`
   );
 }
 

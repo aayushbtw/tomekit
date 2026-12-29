@@ -474,6 +474,42 @@ export default defineConfig({
     }).toStrictEqual({ dataFile: true, draft: false, post: true });
   });
 
+  it("watches a `directory()` folder and a `file()` path that start with `!`", async () => {
+    const { root } = await createProject({
+      "!data/site.yaml": "hello:\n  title: Hello\n",
+      "!posts/hello.md": HELLO,
+      "tomekit.config.ts": `
+import { z } from "zod";
+import { defineConfig, directory, file } from ${JSON.stringify(SOURCE)};
+
+const schema = z.object({ title: z.string() });
+
+export default defineConfig({
+  collections: {
+    posts: { loader: directory("!posts", { files: ["**/*.md", "!drafts/**"] }), schema },
+    site: { loader: file("!data/site.yaml"), schema },
+  },
+});
+`,
+    });
+
+    const builder = new ContentBuilder({
+      configPath: path.join(root, "tomekit.config.ts"),
+      dev: false,
+      rebuilds: true,
+      root,
+    });
+
+    const { errors } = await builder.load();
+
+    expect(errors).toStrictEqual([]);
+    expect({
+      dataFile: builder.changed(path.join(root, "!data/site.yaml")),
+      draft: builder.changed(path.join(root, "!posts/drafts/new.md")),
+      post: builder.changed(path.join(root, "!posts/new.md")),
+    }).toStrictEqual({ dataFile: true, draft: false, post: true });
+  });
+
   it("watches a folder with Windows paths", async () => {
     onTestFinished(() => {
       vi.doUnmock("node:path");

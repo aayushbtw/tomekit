@@ -116,7 +116,7 @@ function globBase(pattern: string): string {
 
   return (wildcard === -1 ? segments : segments.slice(0, wildcard))
     .join(path.sep)
-    .replaceAll(GLOB_ESCAPE, "$<character>$<brace>");
+    .replaceAll(GLOB_ESCAPE, "$<character>$<brace>$<bang>");
 }
 
 function isGlobBaseOrAbove(folder: string, pattern: string): boolean {
