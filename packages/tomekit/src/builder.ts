@@ -92,6 +92,8 @@ interface SnapshotStart {
 
 /** A file, or a folder watched with everything under it. */
 interface WatchTarget {
+  /** Whether a pattern watched below `path` can name a dot file or folder. */
+  dotNames: boolean;
   /** Absolute globs of what no collection watching `path` loads. */
   ignore: readonly string[];
   path: string;
@@ -127,14 +129,20 @@ function globBase(pattern: string): string {
     .replaceAll(GLOB_ESCAPE, "$<character>$<brace>$<bang>");
 }
 
+/** A `.` that may be the first character of a name. Also true for some that can't be, eg `{a,b}.md`, since the builder checks each changed file anyway. */
+const DOT_NAME = /(?<![\w*?\]-])\./u;
+
 function addTarget(
   targets: Map<string, WatchTarget>,
   file: string,
-  exclude: readonly string[]
+  exclude: readonly string[],
+  dotNames = false
 ): WatchTarget {
-  const shared = targets.get(file)?.ignore;
+  const previous = targets.get(file);
+  const shared = previous?.ignore;
 
   const target = {
+    dotNames: dotNames || previous?.dotNames === true,
     // A path is skipped only when every collection watching the folder leaves it out.
     ignore:
       shared === undefined
@@ -146,6 +154,22 @@ function addTarget(
   targets.set(file, target);
 
   return target;
+}
+
+function addPattern(
+  targets: Map<string, WatchTarget>,
+  pattern: string,
+  exclude: readonly string[]
+): WatchTarget {
+  const base = globBase(pattern);
+  const below = pattern.split(path.sep).slice(base.split(path.sep).length);
+
+  return addTarget(
+    targets,
+    base,
+    exclude,
+    below.some((segment) => DOT_NAME.test(segment))
+  );
 }
 
 function isGlobBaseOrAbove(folder: string, pattern: string): boolean {
@@ -306,7 +330,7 @@ class ContentBuilder {
     return this.watchTargets.map((target) => target.path);
   }
 
-  /** `watchFiles`, each with the `!` patterns every collection watching it shares, so a watcher can skip what none of them loads. */
+  /** `watchFiles`, each with what lets a watcher skip files that no collection watching it loads. */
   get watchTargets(): WatchTarget[] {
     return this.#targetsWith(
       [...this.#readFiles.values()].flatMap((files) => [...files])
@@ -326,7 +350,7 @@ class ContentBuilder {
       ...this.#pending.values(),
     ].flat()) {
       for (const pattern of include) {
-        addTarget(targets, globBase(pattern), exclude);
+        addPattern(targets, pattern, exclude);
       }
     }
 
@@ -414,7 +438,7 @@ class ContentBuilder {
   /** Only what one `watch` call added, since a loader can make one for each of thousands of files. */
   #notifyWatchCall({ exclude, include }: WatchGroup) {
     const targets = include.map((pattern) =>
-      addTarget(this.#targets, globBase(pattern), exclude)
+      addPattern(this.#targets, pattern, exclude)
     );
 
     this.#options.onWatch?.(targets, { loading: true });

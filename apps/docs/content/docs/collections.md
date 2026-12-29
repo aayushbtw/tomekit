@@ -155,7 +155,7 @@ Return `issues` for entries that couldn't load and `warnings` for anything else 
 
 ### Reloading in dev
 
-Call `watch` with globs, relative to the project root, whose changes rerun `load`. A glob can start in a folder that doesn't exist yet, and creating it reruns `load` too. Start a pattern with `!` to leave files out. A `!` pattern only applies to the globs from the same call, so a loader that calls `directory(...).load(context)` keeps both sets. `directory()` and `file()` watch their own files and read their path literally, so it can hold glob characters, eg `content/[lang]`. In a glob you pass to `watch`, write a literal `[` as `[[]`, eg `watch("data/[[]lang]/*.json")`. A loader that never calls `watch` reruns only when the config changes.
+Call `watch` with globs, relative to the project root, whose changes rerun `load`. A glob can start in a folder that doesn't exist yet, and creating it reruns `load` too. A change to a dot-named file, or inside a dot-named folder, reruns `load` only when a glob names it, eg `watch("data/**/.notes/*.md")`. Start a pattern with `!` to leave files out. A `!` pattern only applies to the globs from the same call, so a loader that calls `directory(...).load(context)` keeps both sets. `directory()` and `file()` watch their own files and read their path literally, so it can hold glob characters, eg `content/[lang]`. In a glob you pass to `watch`, write a literal `[` as `[[]`, eg `watch("data/[[]lang]/*.json")`. A loader that never calls `watch` reruns only when the config changes.
 
 ### Sharing a loader
 

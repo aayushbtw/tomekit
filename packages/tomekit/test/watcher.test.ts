@@ -40,7 +40,11 @@ describe(FileWatcher, () => {
     });
 
     watcher.watch([
-      { ignore: [path.join(content, "drafts/**")], path: content },
+      {
+        dotNames: false,
+        ignore: [path.join(content, "drafts/**")],
+        path: content,
+      },
     ]);
 
     await expect
@@ -68,8 +72,18 @@ describe("FileWatcher after its first build", () => {
       "content/a.md": "",
     });
 
-    const content = { ignore: [], path: path.join(project.root, "content") };
-    const image = { ignore: [], path: path.join(project.root, "assets/a.png") };
+    const content = {
+      dotNames: false,
+      ignore: [],
+      path: path.join(project.root, "content"),
+    };
+
+    const image = {
+      dotNames: false,
+      ignore: [],
+      path: path.join(project.root, "assets/a.png"),
+    };
+
     const reported: string[] = [];
 
     const watcher = new FileWatcher((files) => {
@@ -115,8 +129,18 @@ describe("FileWatcher after its last recheck in a row", () => {
       "content/a.md": "",
     });
 
-    const content = { ignore: [], path: path.join(project.root, "content") };
-    const image = { ignore: [], path: path.join(project.root, "assets/a.png") };
+    const content = {
+      dotNames: false,
+      ignore: [],
+      path: path.join(project.root, "content"),
+    };
+
+    const image = {
+      dotNames: false,
+      ignore: [],
+      path: path.join(project.root, "assets/a.png"),
+    };
+
     const reported: string[] = [];
 
     const watcher = new FileWatcher((files) => {
@@ -166,7 +190,7 @@ describe("FileWatcher as its first build ends", () => {
       watcher.close();
     });
 
-    watcher.watch([{ ignore: [], path: content }]);
+    watcher.watch([{ dotNames: false, ignore: [], path: content }]);
 
     // The first call: on Linux, Node then calls `watch` itself for everything in the folder.
     const call = vi
@@ -183,7 +207,7 @@ describe("FileWatcher on a folder that is deleted and made again during a build"
   it("still reports its files", async () => {
     const project = await createProject({ "content/a.md": "" });
     const content = path.join(project.root, "content");
-    const target = { ignore: [], path: content };
+    const target = { dotNames: false, ignore: [], path: content };
     const reported: string[] = [];
 
     const watcher = new FileWatcher((files) => {
@@ -216,7 +240,13 @@ describe("FileWatcher on a file whose folder is deleted and made again", () => {
   it("still reports the file", async () => {
     const project = await createProject({ "assets/a.png": "" });
     const assets = path.join(project.root, "assets");
-    const target = { ignore: [], path: path.join(assets, "a.png") };
+
+    const target = {
+      dotNames: false,
+      ignore: [],
+      path: path.join(assets, "a.png"),
+    };
+
     const reported: string[] = [];
 
     const watcher = new FileWatcher((files) => {
@@ -265,7 +295,7 @@ describe("FileWatcher on a file whose folder is deleted as it starts watching", 
 
       throw new Error("ENOENT: no such file or directory, watch");
     });
-    watcher.watch([{ ignore: [], path: file }]);
+    watcher.watch([{ dotNames: false, ignore: [], path: file }]);
 
     await expect
       .poll(async () => {
@@ -291,7 +321,7 @@ describe("FileWatcher on a path that doesn't exist yet", () => {
       watcher.close();
     });
 
-    watcher.watch([{ ignore: [], path: posts }]);
+    watcher.watch([{ dotNames: false, ignore: [], path: posts }]);
 
     await expect
       .poll(async () => {
@@ -334,7 +364,7 @@ describe("FileWatcher's onChange", () => {
       watcher.close();
     });
 
-    watcher.watch([{ ignore: [], path: content }]);
+    watcher.watch([{ dotNames: false, ignore: [], path: content }]);
 
     await expect
       .poll(async () => {
@@ -373,24 +403,30 @@ describe("FileWatcher's onChange", () => {
 
 describe(ignored, () => {
   it("skips a whole folder a folder/** pattern leaves out, so Linux never watches it", () => {
-    const patterns = [path.join("/root", "node_modules/**")];
+    const target = {
+      dotNames: false,
+      ignore: [path.join("/root", "node_modules/**")],
+      path: "/root",
+    };
 
-    expect(ignored("/root", "node_modules", patterns)).toBe(true);
-    expect(ignored("/root", path.join("node_modules", "a.md"), patterns)).toBe(
-      true
-    );
-    expect(ignored("/root", "posts", patterns)).toBe(false);
+    expect(ignored(target, "node_modules")).toBe(true);
+    expect(ignored(target, path.join("node_modules", "a.md"))).toBe(true);
+    expect(ignored(target, "posts")).toBe(false);
   });
 
   it("keeps a folder that a pattern without /** names, since it matches only a file", () => {
-    expect(ignored("/root", "drafts", [path.join("/root", "drafts")])).toBe(
+    const ignore = [path.join("/root", "drafts")];
+
+    expect(ignored({ dotNames: false, ignore, path: "/root" }, "drafts")).toBe(
       false
     );
   });
 
   it("keeps a folder when a pattern leaves out only some of its files", () => {
-    expect(
-      ignored("/root", "posts", [path.join("/root", "**/*.draft.md")])
-    ).toBe(false);
+    const ignore = [path.join("/root", "**/*.draft.md")];
+
+    expect(ignored({ dotNames: false, ignore, path: "/root" }, "posts")).toBe(
+      false
+    );
   });
 });

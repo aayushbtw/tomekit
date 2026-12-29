@@ -1,4 +1,5 @@
 import { watch } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -26,6 +27,17 @@ export default defineConfig({
 });
 `;
 
+/** A pattern that names a dot file or folder, and a file it loads. Each has its own folder, since one is enough for a folder's dot names to be watched. */
+const DOT_PATTERNS = [
+  ["**/.notes/*.md", "a/.notes/n.md"],
+  ["**/.*.md", "a/.b.md"],
+  ["{.drafts,x}/*.md", ".drafts/n.md"],
+  ["[.]class/*.md", ".class/n.md"],
+  ["@(.old|x)/*.md", ".old/n.md"],
+  ["{,x}.prefix/*.md", ".prefix/n.md"],
+  ["{x,[.]nested}/*.md", ".nested/n.md"],
+] as const;
+
 const dotted = `
 import { z } from "zod";
 import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
@@ -33,8 +45,16 @@ import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
 const schema = z.strictObject({ title: z.string() });
 const custom = directory("data/a/.custom");
 
+const collections = Object.fromEntries(
+  ${JSON.stringify(DOT_PATTERNS)}.map(([files], index) => [
+    "posts" + index,
+    { loader: directory("content/" + index, { files }), schema },
+  ])
+);
+
 export default defineConfig({
   collections: {
+    ...collections,
     custom: {
       loader: {
         load: async (context) => {
@@ -42,18 +62,6 @@ export default defineConfig({
           return await custom.load({ ...context, watch() {} });
         },
       },
-      schema,
-    },
-    posts: {
-      loader: directory("content", {
-        files: [
-          "**/.notes/*.md",
-          "**/.*.md",
-          "{.drafts,x}/*.md",
-          "**/[.]class/*.md",
-          "@(.old|x)/*.md",
-        ],
-      }),
       schema,
     },
   },
@@ -520,11 +528,7 @@ describe("tomekit watch", () => {
 
   it("rebuilds after an edit to a dot file or folder that a pattern names", async () => {
     const files = [
-      "content/a/.notes/n.md",
-      "content/a/.b.md",
-      "content/.drafts/n.md",
-      "content/a/.class/n.md",
-      "content/.old/n.md",
+      ...DOT_PATTERNS.map(([, file], index) => `content/${index}/${file}`),
       "data/a/.custom/n.md",
     ];
 
@@ -560,9 +564,16 @@ describe("tomekit watch", () => {
 
     const folder = path.join(project.root, "data");
 
-    expect(
-      vi.mocked(watch).mock.calls.filter(([file]) => file === folder)
-    ).toHaveLength(2);
+    // On Linux, Node calls `watch` itself for each folder, without `recursive`.
+    const opened = vi
+      .mocked<(folder: string, options: { recursive?: boolean }) => FSWatcher>(
+        watch
+      )
+      .mock.calls.filter(
+        ([file, options]) => file === folder && options.recursive === true
+      );
+
+    expect(opened).toHaveLength(2);
   });
 
   it(

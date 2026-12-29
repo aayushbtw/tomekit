@@ -645,6 +645,7 @@ export default defineConfig({
     await builder.load();
 
     expect(builder.watchTargets).toContainEqual({
+      dotNames: false,
       ignore: [path.join(project.root, "content/api/**")],
       path: path.join(project.root, "content"),
     });
