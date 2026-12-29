@@ -88,6 +88,14 @@ const scenarios = SCENARIOS.filter(
   (scenario) => names.length === 0 || names.includes(scenario)
 );
 
+const sha = await commit();
+
+const file = path.join(RESULTS, machine(cpus()), `${sha}-${size}.json`);
+
+// Two runs on uncommitted code can measure different code, so a later one replaces the file.
+const saved =
+  sha.endsWith("-dirty") || !existsSync(file) ? undefined : await readRun(file);
+
 const scenarioRuns: Partial<Record<Scenario, ScenarioRun>> = {};
 
 for (const scenario of scenarios) {
@@ -110,12 +118,6 @@ for (const scenario of scenarios) {
   scenarioRuns[scenario] = { cold, dev, warm };
   console.log(table(Number(size), scenario, { cold, dev, warm }));
 }
-
-const sha = await commit();
-
-const file = path.join(RESULTS, machine(cpus()), `${sha}-${size}.json`);
-
-const saved = existsSync(file) ? await readRun(file) : undefined;
 
 await mkdir(path.dirname(file), { recursive: true });
 

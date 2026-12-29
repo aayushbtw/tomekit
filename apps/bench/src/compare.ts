@@ -19,6 +19,10 @@ function delta(before: number, after: number): string {
   return `${sign}${ms(change)}${percent}`;
 }
 
+function cell(values: readonly number[]): string {
+  return values.length === 0 ? "n/a" : ms(median(values));
+}
+
 const [from, to, size = "1000"] = process.argv.slice(2);
 
 if (from === undefined || to === undefined) {
@@ -48,14 +52,12 @@ for (const [scenario, run] of Object.entries(after.scenarios)) {
       [was?.warm, warm],
       [was?.dev, dev],
     ].map(([previousValues = [], values = []]) => {
-      if (previousValues.length === 0 || values.length === 0) {
-        return "n/a | n/a";
-      }
+      const change =
+        previousValues.length === 0 || values.length === 0
+          ? "n/a"
+          : delta(median(previousValues), median(values));
 
-      const earlier = median(previousValues);
-      const now = median(values);
-
-      return `${ms(earlier)} → ${ms(now)} | ${delta(earlier, now)}`;
+      return `${cell(previousValues)} → ${cell(values)} | ${change}`;
     });
 
     return `| ${label.replaceAll(" ", "&nbsp;")} | ${columns.join(" | ")} |`;
