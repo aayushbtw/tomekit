@@ -104,7 +104,7 @@ interface BuilderOptions {
   dev: boolean;
   /** Whether to build without replaying the snapshot or reading cached transform results, while still writing both for the next build. */
   force?: boolean;
-  /** `loading` while a build runs, when `targets` lacks the files transforms read. */
+  /** `loading` while a build runs, when `targets` lacks the files transforms read, and can be only what one `watch` call added. */
   onWatch?: (targets: WatchTarget[], options: { loading: boolean }) => void;
   /** Whether this builder builds more than once, in dev, `vite build --watch` or `tomekit watch`, so caching entries in memory pays off without a cache on disk. One that doesn't replays the last build's snapshot when nothing changed. */
   rebuilds: boolean;
@@ -125,6 +125,27 @@ function globBase(pattern: string): string {
   return (wildcard === -1 ? segments : segments.slice(0, wildcard))
     .join(path.sep)
     .replaceAll(GLOB_ESCAPE, "$<character>$<brace>$<bang>");
+}
+
+function addTarget(
+  targets: Map<string, WatchTarget>,
+  file: string,
+  exclude: readonly string[]
+): WatchTarget {
+  const shared = targets.get(file)?.ignore;
+
+  const target = {
+    // A path is skipped only when every collection watching the folder leaves it out.
+    ignore:
+      shared === undefined
+        ? exclude
+        : shared.filter((pattern) => exclude.includes(pattern)),
+    path: file,
+  };
+
+  targets.set(file, target);
+
+  return target;
 }
 
 function isGlobBaseOrAbove(folder: string, pattern: string): boolean {
@@ -262,6 +283,8 @@ class ContentBuilder {
   /** `watch` calls from loads still running, so a change during a slow `load` still reruns it. */
   readonly #pending = new Map<string, WatchGroup[]>();
   readonly #readFiles = new Map<string, ReadonlySet<string>>();
+  /** By path: the last full list given to `onWatch`, and what each `watch` call added since. */
+  #targets = new Map<string, WatchTarget>();
   /** Bumped on every change, so a build that started before it doesn't keep stale results. */
   #version = 0;
   #build: Promise<Build> | undefined;
@@ -292,22 +315,10 @@ class ContentBuilder {
 
   #targetsWith(readFiles: readonly string[]): WatchTarget[] {
     const { configPath } = this.#options;
-    const targets = new Map<string, readonly string[]>();
-
-    function add(target: string, ignore: readonly string[]) {
-      const shared = targets.get(target);
-
-      // A path is skipped only when every collection watching the folder leaves it out.
-      targets.set(
-        target,
-        shared === undefined
-          ? ignore
-          : shared.filter((pattern) => ignore.includes(pattern))
-      );
-    }
+    const targets = new Map<string, WatchTarget>();
 
     for (const file of [configPath, ...this.#dependencies]) {
-      add(file, []);
+      addTarget(targets, file, []);
     }
 
     for (const { exclude, include } of [
@@ -315,15 +326,15 @@ class ContentBuilder {
       ...this.#pending.values(),
     ].flat()) {
       for (const pattern of include) {
-        add(globBase(pattern), exclude);
+        addTarget(targets, globBase(pattern), exclude);
       }
     }
 
     for (const file of readFiles) {
-      add(file, []);
+      addTarget(targets, file, []);
     }
 
-    return [...targets].map(([target, ignore]) => ({ ignore, path: target }));
+    return [...targets.values()];
   }
 
   async load(): Promise<Build> {
@@ -396,7 +407,17 @@ class ContentBuilder {
   #notifyWatch({ loading }: { loading: boolean }) {
     // Until the build ends, the files read are the last build's, so one deleted since would open a watcher that soon closes.
     const targets = loading ? this.#targetsWith([]) : this.watchTargets;
+    this.#targets = new Map(targets.map((target) => [target.path, target]));
     this.#options.onWatch?.(targets, { loading });
+  }
+
+  /** Only what one `watch` call added, since a loader can make one for each of thousands of files. */
+  #notifyWatchCall({ exclude, include }: WatchGroup) {
+    const targets = include.map((pattern) =>
+      addTarget(this.#targets, globBase(pattern), exclude)
+    );
+
+    this.#options.onWatch?.(targets, { loading: true });
   }
 
   async #importConfig(): Promise<ImportedConfig> {
@@ -577,8 +598,14 @@ class ContentBuilder {
             cache,
             dev,
             hashes,
-            onWatch: () => {
-              this.#notifyWatch({ loading: true });
+            onWatch: (group) => {
+              // A load that a newer one replaced can still be running.
+              if (
+                this.#pending.get(name) === watched ||
+                this.#watched.get(name) === watched
+              ) {
+                this.#notifyWatchCall(group);
+              }
             },
             profile,
             readFiles,

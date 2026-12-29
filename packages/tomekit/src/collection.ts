@@ -865,7 +865,7 @@ async function loadCollection(
     dev?: boolean;
     /** Shared by the collections of one build. */
     hashes?: FileHashes;
-    onWatch?: () => void;
+    onWatch?: (group: WatchGroup) => void;
     profile?: Profile;
     readFiles?: Set<string>;
     rebuilds?: boolean;
@@ -879,15 +879,17 @@ async function loadCollection(
     const list = [patterns].flat();
     const base = escapeGlob(root);
 
-    watched.push({
+    const group = {
       exclude: list
         .filter((pattern) => pattern.startsWith("!"))
         .map((pattern) => path.resolve(base, pattern.slice(1))),
       include: list
         .filter((pattern) => !pattern.startsWith("!"))
         .map((pattern) => path.resolve(base, pattern)),
-    });
-    onWatch?.();
+    };
+
+    watched.push(group);
+    onWatch?.(group);
   }
 
   try {
