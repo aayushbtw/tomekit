@@ -451,6 +451,49 @@ describe("tomekit()", () => {
     expect(openWatchers()).toStrictEqual(before);
   });
 
+  it("reloads each of two servers that share the plugin, as Nuxt's client and SSR servers do", async () => {
+    const { project, server: client } = await start({
+      "content/posts/hello.md": HELLO,
+    });
+
+    const ssr = await createServer({
+      configFile: false,
+      logLevel: "silent",
+      plugins: client.config.plugins.filter(({ name }) => name === "tomekit"),
+      root: project.root,
+      server: { hmr: false, middlewareMode: true, watch: null },
+    });
+
+    onTestFinished(async () => {
+      await ssr.close();
+    });
+
+    const reloaded = new Set<ViteDevServer>();
+
+    for (const dev of [client, ssr]) {
+      dev.environments.client.hot.send = () => {
+        reloaded.add(dev);
+      };
+
+      // oxlint-disable-next-line no-await-in-loop -- In the order they started.
+      await loadPosts(dev);
+    }
+
+    let edits = 0;
+
+    await expect
+      .poll(async () => {
+        edits += 1;
+
+        await project.write({
+          "content/posts/hello.md": `---\ntitle: Edit ${edits}\n---\n`,
+        });
+
+        return reloaded.size;
+      })
+      .toBe(2);
+  });
+
   it("leaves an edit that keeps the module the same to the bundler, without a full reload", async () => {
     const { project, server: dev } = await start({
       "content/posts/hello.js": 'export default "Hello";\n',

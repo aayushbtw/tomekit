@@ -64,6 +64,8 @@ function tomekit({
   let server: ViteDevServer | undefined;
   // Content is watched with `fs.watch`, not Vite's watcher, whose fsevents stream reports changes on macOS about 100 ms late.
   let watcher: FileWatcher | undefined;
+  // One plugin instance can serve several dev servers, eg Nuxt's client and SSR ones, or the old and new one during a restart.
+  const watchers = new WeakMap<object, FileWatcher>();
   // Each build is reported once, however many modules or environments await it.
   const reported = new WeakSet<Build>();
   let latest: Build | undefined;
@@ -217,9 +219,9 @@ function tomekit({
       }
     },
 
-    // Called when the dev server closes, too.
+    // Called when a dev server closes, too.
     closeBundle() {
-      watcher?.close();
+      watchers.get(this.environment)?.close();
     },
 
     // Pre-bundling would cache tomekit's runtime by version, so a linked or
@@ -276,6 +278,7 @@ function tomekit({
         },
         (file) => builder?.changed(file) === true
       );
+      watchers.set(dev.environments.client, watcher);
       dev.environments.client.hot.on("vite:client:connect", (_data, client) => {
         const payload = errorPayload(latest?.errors ?? []);
 
