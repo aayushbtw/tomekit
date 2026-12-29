@@ -869,10 +869,6 @@ export default defineConfig({
 });
 
 async function startWatchBuild(post: string) {
-  onTestFinished(() => {
-    globalThis.tomekitRuns = 0;
-  });
-
   const project = await createProject({
     "content/posts/hello.md": post,
     "src/main.ts":
@@ -901,14 +897,7 @@ async function startWatchBuild(post: string) {
   });
 
   async function bundle() {
-    try {
-      return await readFile(
-        path.join(project.root, "dist", "main.js"),
-        "utf-8"
-      );
-    } catch {
-      return "";
-    }
+    return await readFile(path.join(project.root, "dist", "main.js"), "utf-8");
   }
 
   return { bundle, project, watcher };
@@ -922,7 +911,7 @@ describe("vite build --watch", () => {
 
     await project.write({ "content/posts/later.md": LATER });
 
-    await expect.poll(bundle, { timeout: 5000 }).toContain("later");
+    await expect.poll(bundle).toContain("later");
   });
 
   it("builds once content that was broken from the start is fixed", async () => {

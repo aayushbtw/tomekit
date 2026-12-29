@@ -1,4 +1,3 @@
-// Checked by `vpr check`, never run: each line fails to compile if inference breaks.
 import mdx from "@mdx-js/rollup";
 import type { Plugin } from "vite";
 

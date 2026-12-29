@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { assertContentValue, isPlainObject } from "../src/value";
 
-// An instance of a class without a name.
 const anonymousInstance = new (class {
   name = "Ada";
 })();

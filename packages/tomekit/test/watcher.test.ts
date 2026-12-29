@@ -7,7 +7,6 @@ import { FileWatcher, ignored } from "../src/watcher";
 import { createProject } from "./project";
 
 // Tests write more than once: on macOS, a write made while a watcher starts or stops is never reported.
-const WAIT = { timeout: 4000 };
 
 describe(FileWatcher, () => {
   it("reports changes, but none from ignored or dot folders", async () => {
@@ -41,7 +40,7 @@ describe(FileWatcher, () => {
         await project.write({ "content/posts/a.md": "changed" });
 
         return reported;
-      }, WAIT)
+      })
       .toContain(path.join(content, "posts/a.md"));
     // Not "only posts": on macOS, events from creating the project can arrive after `watch` starts.
     expect(
@@ -72,7 +71,7 @@ describe("FileWatcher on a path that doesn't exist yet", () => {
         await project.write({ "content/posts/a.md": "" });
 
         return reported;
-      }, WAIT)
+      })
       .toContain(path.join(posts, "a.md"));
     expect(
       reported.filter((file) => file.includes(`${path.sep}other`))
@@ -114,7 +113,7 @@ describe("FileWatcher's onChange", () => {
         await project.write({ "content/a.md": "changed" });
 
         return batches.length;
-      }, WAIT)
+      })
       .toBe(1);
 
     await project.write({ "content/b.md": "", "content/c.md": "" });
@@ -133,7 +132,7 @@ describe("FileWatcher's onChange", () => {
         await project.write({ "content/b.md": "", "content/c.md": "" });
 
         return batches.slice(1).flat();
-      }, WAIT)
+      })
       .toStrictEqual(
         expect.arrayContaining([
           path.join(content, "b.md"),
@@ -141,7 +140,7 @@ describe("FileWatcher's onChange", () => {
         ])
       );
     expect(overlapped).toBe(false);
-  }, 15_000);
+  });
 });
 
 describe(ignored, () => {

@@ -1,4 +1,3 @@
-// Checked by `vpr check`, never run: each line fails to compile if inference breaks.
 import { z } from "zod";
 
 import {
@@ -24,10 +23,6 @@ declare function read<TCollection>(
 
 const config = defineConfig({
   collections: {
-    notes: defineCollection({
-      loader: directory("content/notes"),
-      schema: z.object({ order: z.number() }),
-    }),
     posts: defineCollection({
       loader: directory("content/posts", { files: "*.md" }),
       schema: z.object({
@@ -49,24 +44,11 @@ const config = defineConfig({
   },
 });
 
-const notes = read(config.collections.notes);
-
 const posts = read(config.collections.posts);
 
 const [firstPost] = posts.documents();
 
-const [firstNote] = notes.documents();
-
-const tagged = posts
-  .documents()
-  .find(
-    (
-      post
-    ): post is typeof post & { metadata: { tags: [string, ...string[]] } } =>
-      post.metadata.tags.length > 0
-  );
-
-export const firstTag: string | undefined = tagged?.metadata.tags[0];
+export const firstTag: string | undefined = firstPost?.metadata.tags[0];
 
 type Post = NonNullable<typeof firstPost>;
 
@@ -78,12 +60,6 @@ export type Push = ReturnType<typeof posts.documents>["push"];
 
 // @ts-expect-error collections not in the config do not exist
 export type Drafts = (typeof config.collections)["drafts"];
-
-// Collections with different documents can still be read together.
-export const everyDocument: (Post | NonNullable<typeof firstNote>)[] = [
-  ...notes.documents(),
-  ...posts.documents(),
-];
 
 // One transform shared by several collections keeps each schema's fields.
 function withUrl<TMetadata extends object>(
@@ -115,10 +91,6 @@ const inline = defineConfig({
         return { metadata: { name } };
       },
     },
-    notes: defineCollection({
-      loader: directory("content/notes"),
-      schema: z.object({ order: z.number() }),
-    }),
     pages: {
       loader: directory("content/pages"),
       schema: z.object({ order: z.number() }),

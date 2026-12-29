@@ -68,6 +68,21 @@ describe("TOMEKIT_PROFILE", () => {
         stages: STAGES.map((name) => ({ name })),
       },
     });
+
+    // Only what always has work to do in a first build; the rest can round to 0.
+    const ms: unknown = expect.toSatisfy((value: number) => value > 0);
+
+    expect(measure).toHaveProperty(
+      "detail.stages",
+      expect.arrayContaining([
+        { ms, name: "config" },
+        { ms, name: "collections" },
+      ])
+    );
+    expect(measure).toHaveProperty(
+      "detail.phases",
+      expect.arrayContaining([expect.objectContaining({ ms, name: "parse" })])
+    );
   });
 
   it.each([undefined, "", "0"])("is off when set to %j", async (value) => {
