@@ -4,11 +4,9 @@ import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
   const router = createTanStackRouter({
-    defaultPreload:
-      navigator.connection?.saveData === true ? false : "viewport",
-    // A page only changes with a deploy, and a failed refetch replaces a loaded page with an error.
-    defaultPreloadGcTime: Number.POSITIVE_INFINITY,
-    defaultPreloadStaleTime: Number.POSITIVE_INFINITY,
+    defaultPreload: navigator.connection?.saveData === true ? false : "intent",
+    // Five minutes, when the router also drops them: a tab left open then gets pages from a newer deploy.
+    defaultPreloadStaleTime: 300_000,
     routeTree,
     scrollRestoration: true,
     // The site scrolls smoothly, so a new page would open mid-way and glide to its top.
