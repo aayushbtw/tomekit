@@ -1196,14 +1196,6 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
       },
       {
         build: (base) => ({
-          files: list("**/.*"),
-          tree: withNodes(base.tree, [file("sub/.e", ".d.md")]),
-        }),
-        enters: ["dot file in unnamed dot folder"],
-        name: "dot file in unnamed dot folder",
-      },
-      {
-        build: (base) => ({
           files: list("linkdir/*.md"),
           tree: withNodes(
             base.tree,
@@ -1297,6 +1289,14 @@ oracleProperty<SelectionHistory, SelectionModel, TreePlan>({
         }),
         enters: ["extension case"],
         name: "extension case",
+      },
+      {
+        build: (base) => ({
+          files: list("**/.*"),
+          tree: withNodes(base.tree, [file("sub/.e", ".d.md")]),
+        }),
+        enters: ["dot file in unnamed dot folder"],
+        name: "dot file in unnamed dot folder",
       },
     ],
     fixedSeeds: SEEDS,
