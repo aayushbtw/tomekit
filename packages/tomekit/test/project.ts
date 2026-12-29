@@ -88,15 +88,19 @@ const SIDEWAYS_EXIF = [
   ...bigEndian(0, 2),
 ];
 
-/** A PNG that its EXIF chunk, after `textBytes` of text, turns a quarter. */
-function sidewaysPng(width: number, height: number, textBytes = 100) {
+/** A PNG with pixels after `textBytes` of text. EXIF turns it a quarter when `sideways`. */
+function pngWithPixels(
+  width: number,
+  height: number,
+  { sideways = false, textBytes = 100 } = {}
+): Uint8Array {
   return Uint8Array.from([
     ...png(width, height),
     ...chunk(
       "tEXt",
       Array.from({ length: textBytes }, () => 65)
     ),
-    ...chunk("eXIf", SIDEWAYS_EXIF),
+    ...(sideways ? chunk("eXIf", SIDEWAYS_EXIF) : []),
     ...chunk(
       "IDAT",
       Array.from({ length: 100 }, () => 0)
@@ -118,4 +122,4 @@ function jpeg(width: number, height: number): Uint8Array {
   ]);
 }
 
-export { createProject, jpeg, png, sidewaysPng, SOURCE };
+export { createProject, jpeg, png, pngWithPixels, SIDEWAYS_EXIF, SOURCE };

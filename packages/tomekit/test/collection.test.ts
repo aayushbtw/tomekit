@@ -21,7 +21,7 @@ import type { CollectionConfig, Entry, Loader, LoadResult } from "../src/index";
 import { fileModule } from "../src/module";
 import { LOCATE } from "../src/parse";
 import type { LocatedEntry } from "../src/parse";
-import { createProject, jpeg, png, sidewaysPng } from "./project";
+import { createProject, jpeg, png, pngWithPixels } from "./project";
 
 const ROOT = "/project";
 
@@ -712,7 +712,10 @@ describe(loadCollection, () => {
   it("reads only the start of an image, unless its size depends on more", async () => {
     const { root } = await createProject({
       "huge.jpg": jpeg(8000, 6000),
-      "late-exif.png": sidewaysPng(1200, 630, 200_000),
+      "late-exif.png": pngWithPixels(1200, 630, {
+        sideways: true,
+        textBytes: 200_000,
+      }),
     });
 
     // More than Node.js can read into memory at once.

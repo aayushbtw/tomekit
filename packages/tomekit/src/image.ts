@@ -74,122 +74,41 @@ function withImagePath<TFields extends object>(
   return { ...fields, [IMAGE_PATH]: file };
 }
 
-interface Box {
-  end: number;
-  start: number;
-}
-
-/** A PNG chunk and an ISO box both start with a 4-byte length, then a 4-byte type. */
-function typeAt(head: Buffer, offset: number): string {
-  return head.toString("latin1", offset + 4, offset + 8);
-}
-
-function boxIn(
-  head: Buffer,
-  type: string,
-  start: number,
-  end: number
-): Box | undefined {
-  let offset = start;
-
-  while (offset + 8 <= end) {
-    const next = offset + head.readUInt32BE(offset);
-
-    // A length below 8 is an extended or open-ended box, which image-size measures against the end of the file.
-    if (next < offset + 8 || next > end) {
-      return undefined;
-    }
-
-    if (typeAt(head, offset) === type) {
-      return { end: next, start: offset };
-    }
-
-    offset = next;
-  }
-
-  return undefined;
-}
-
-/** Whether `head` holds everything that can turn a PNG: its EXIF chunk, or the pixels no EXIF chunk came before. */
+/** Whether the pixels start within `head`, after no EXIF chunk that could turn them. A PNG's EXIF chunk always comes before its pixels. */
 function isPngSettled(head: Buffer): boolean {
   let offset = 8;
 
   while (offset + 8 <= head.length) {
-    const type = typeAt(head, offset);
+    const type = head.toString("latin1", offset + 4, offset + 8);
 
-    if (type === "IDAT" || type === "IEND") {
-      return true;
+    if (type === "IDAT" || type === "eXIf") {
+      return type === "IDAT";
     }
 
-    if (type === "eXIf") {
-      const exif = offset + 8;
-      const little = head.toString("latin1", exif, exif + 2) === "II";
-
-      const directory =
-        exif +
-        (little ? head.readUInt32LE(exif + 4) : head.readUInt32BE(exif + 4));
-
-      const entries = little
-        ? head.readUInt16LE(directory)
-        : head.readUInt16BE(directory);
-
-      return directory + 2 + entries * 12 <= head.length;
-    }
-
-    offset += 12 + head.readUInt32BE(offset);
+    // The chunk's length, plus its length, type and checksum fields.
+    offset += head.readUInt32BE(offset) + 12;
   }
 
   return false;
 }
 
-/** Whether `head` holds every box an AVIF's size and rotation come from. */
-function isAvifSettled(head: Buffer): boolean {
-  const meta = boxIn(head, "meta", 0, head.length);
-
-  if (meta === undefined) {
-    return false;
-  }
-
-  const primary = boxIn(head, "pitm", meta.start + 12, meta.end);
-  const properties = boxIn(head, "iprp", meta.start + 12, meta.end);
-
-  const container =
-    properties && boxIn(head, "ipco", properties.start + 8, properties.end);
-
-  const associations =
-    properties &&
-    container &&
-    boxIn(head, "ipma", container.end, properties.end);
-
-  if (primary === undefined || associations === undefined) {
-    return false;
-  }
-
-  // image-size reads as many entries as the box claims, also past its end. One takes at most 515 bytes.
-  const entries = head.readUInt32BE(associations.start + 12);
-
-  return associations.start + 16 + entries * 515 <= head.length;
-}
-
-/** Whether the whole file has the size image-size read from `head`. It skips what a cut-off file lacks without an error, eg a late EXIF chunk. */
+/** Whether the whole file must have the size image-size read from `head`. */
 function isSettled(head: Buffer, format: ImageInfo["format"]): boolean {
   switch (format) {
-    case "avif": {
-      return isAvifSettled(head);
+    // Read from fixed offsets, or for a JPEG segment by segment up to the size, which fails when `head` ends before it.
+    case "gif":
+    case "jpg":
+    case "webp": {
+      return true;
     }
 
     case "png": {
       return isPngSettled(head);
     }
 
-    // The root tag can start in a comment that `head` cuts off.
-    case "svg": {
-      return false;
-    }
-
-    // Read from fixed offsets, or for a JPEG marker by marker up to the size, which fails when `head` is too short.
+    // An AVIF's rotation, or an SVG's root tag, can come after `head` without image-size failing.
     default: {
-      return true;
+      return false;
     }
   }
 }
