@@ -108,6 +108,50 @@ describe("FileWatcher after its first build", () => {
   });
 });
 
+describe("FileWatcher after its last recheck in a row", () => {
+  it("keeps every watcher open, since a change lost as one closes would never be reported", async () => {
+    const project = await createProject({
+      "assets/a.png": "",
+      "content/a.md": "",
+    });
+
+    const content = { ignore: [], path: path.join(project.root, "content") };
+    const image = { ignore: [], path: path.join(project.root, "assets/a.png") };
+    const reported: string[] = [];
+
+    const watcher = new FileWatcher((files) => {
+      reported.push(...files);
+    });
+
+    onTestFinished(() => {
+      watcher.close();
+    });
+
+    watcher.watch([content]);
+    // Events from creating the project can still arrive.
+    await sleep(300);
+
+    for (const targets of [[content, image], [content], [content, image]]) {
+      reported.length = 0;
+      watcher.watch(targets);
+
+      // oxlint-disable-next-line no-await-in-loop -- Each recheck follows the one before.
+      await expect.poll(() => reported).toContain(content.path);
+    }
+
+    watcher.watch([content]);
+    reported.length = 0;
+
+    await expect
+      .poll(async () => {
+        await project.write({ "assets/a.png": "changed" });
+
+        return reported;
+      })
+      .toContain(image.path);
+  });
+});
+
 describe("FileWatcher as its first build ends", () => {
   it("reports a change, though its watchers just opened", async () => {
     const project = await createProject({ "content/a.md": "" });
