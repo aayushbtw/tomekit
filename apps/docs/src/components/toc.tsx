@@ -145,13 +145,13 @@ function Toc({ headings }: TocProps) {
   const [highlight, setHighlight] = useState<Highlight>();
 
   useLayoutEffect(() => {
-    const item =
-      activeId === undefined ? undefined : items.current.get(activeId);
+    const active = headings.find(({ id }) => id === activeId);
+    const item = active && items.current.get(active.id);
 
     setHighlight(
       item ? { height: item.offsetHeight, top: item.offsetTop } : undefined
     );
-  }, [activeId]);
+  }, [activeId, headings]);
 
   return (
     <aside {...stylex.props(typography.xs, styles.toc)}>
