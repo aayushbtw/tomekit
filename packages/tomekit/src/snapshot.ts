@@ -144,10 +144,6 @@ class EnvReads {
   start(): void {
     const recording = EnvReads.#recording;
 
-    if (recording.has(this)) {
-      return;
-    }
-
     if (recording.size === 0) {
       EnvReads.#install();
     }
@@ -500,12 +496,8 @@ async function snapshotInputs({
   for (const folder of foldersUp(root)) {
     const before = inputs.length;
 
-    // Once per folder: `path.relative` costs more than the `lstat`.
-    const base =
-      folder === root ? "" : `${relativeTo(root, folder)}${path.sep}`;
-
     for (const name of LOCKFILES) {
-      add(path.join(folder, name), `${base}${name}`);
+      add(path.join(folder, name));
     }
 
     if (inputs.slice(before).some((input) => input.length === 2)) {
@@ -620,7 +612,6 @@ export {
   EnvReads,
   type Input,
   readSnapshot,
-  type Snapshot,
   snapshotInputs,
   snapshotKey,
   writeSnapshot,

@@ -78,11 +78,7 @@ function guarded<TContext extends object>(
 ): TContext {
   return new Proxy(context, {
     get(target, property) {
-      if (
-        reads.length === 0 &&
-        isString(property) &&
-        !SAFE_MEMBERS.has(property)
-      ) {
+      if (isString(property) && !SAFE_MEMBERS.has(property)) {
         reads.push(property);
       }
 
@@ -144,13 +140,9 @@ function cached(input: Plugin | { name: string }): Plugin {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Vite's `plugins` runs any object with a name as a `Plugin`, so one typed for Rollup fits there, and here, without matching Vite's hook types.
   const plugin = input as Plugin;
 
-  if (
-    !isObject(plugin) ||
-    Array.isArray(plugin) ||
-    plugin.transform === undefined
-  ) {
+  if (!isObject(plugin) || plugin.transform === undefined) {
     throw new UncacheablePluginError(
-      isObject(plugin) && !Array.isArray(plugin) ? plugin.name : undefined
+      isObject(plugin) ? plugin.name : undefined
     );
   }
 

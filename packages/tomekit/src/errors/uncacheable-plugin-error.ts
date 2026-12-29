@@ -4,7 +4,6 @@ import { PluginError } from "./plugin-error";
 class UncacheablePluginError extends PluginError {
   override name = "UncacheablePluginError";
 
-  /** `plugin` is the given plugin's name, when it has one. */
   constructor(plugin: string | undefined) {
     super(
       plugin === undefined
