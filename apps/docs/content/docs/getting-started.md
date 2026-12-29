@@ -108,7 +108,7 @@ const post = posts.get("hello-world");
 
 post.metadata.title; // string
 post.metadata.date; // Date, because the schema coerced it
-post.body; // "The first post."
+post.body; // "\nThe first post.\n"
 ```
 
 Both names are checked: `posts` comes from your config and `"hello-world"` from your files, so a typo is a type error, not a missing page. Content is read when Vite builds, so a new post shows up after a rebuild. Read collections from server code only, or their documents ship to the browser.

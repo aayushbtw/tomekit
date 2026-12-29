@@ -5,12 +5,12 @@ section: Guide
 order: 2
 ---
 
-A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`, so it must be a valid JavaScript name that isn't reserved, eg not `default`, and not `collections`. It also can't be a global the generated module uses: `Date`, `Infinity`, `JSON`, `Map`, `NaN`, `Object`, `RegExp`, `Set`, `URL` or `undefined`.
+A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`. It uses ASCII letters, digits and `_`, and starts with a letter. It can't be `collections`, a word JavaScript reserves, eg `default`, or a global the generated module uses: `Date`, `Infinity`, `JSON`, `Map`, `NaN`, `Object`, `RegExp`, `Set`, `URL` or `undefined`.
 
 A document is one validated entry. Every document in every collection has the same four fields, and only their types differ:
 
 - `slug`: its key inside the collection, eg `hello-world`
-- `metadata`: the schema's output, eg a file's frontmatter
+- `metadata`: the schema's output, eg a file's frontmatter, or whatever `transform` returned
 - `body`: the text under the frontmatter, or whatever `transform` returned
 - `file`: `{ path }`, or `undefined` when the entry came from no file
 
@@ -36,7 +36,7 @@ export default defineConfig({
 });
 ```
 
-`files` takes one glob or a list, relative to the directory, and defaults to `"**/*.md"`. A pattern that starts with `!` leaves out files the others match, wherever it sits in the list. To leave out a folder, end the pattern with `/**`. `!drafts/**` leaves out everything in `drafts`, but `!drafts` matches only a file named `drafts`. On macOS only, extensions match in any case, so `**/*.md` also loads `notes.MD`.
+`files` takes one glob or a list, relative to the directory, and defaults to `"**/*.md"`. A pattern that starts with `!` leaves out files the others match, wherever it sits in the list. To leave out a folder, end the pattern with `/**`. `!drafts/**` leaves out everything in `drafts`, but `!drafts` matches only a file named `drafts`. On macOS and Windows, extensions match in any case, so `**/*.md` also loads `notes.MD`.
 
 `directory()` skips dot-named files and folders, and on Node 24.22 or later anything inside a symlinked folder, unless a pattern names them. For example, `.notes/*.md` loads the Markdown files in `.notes`. Nothing else is skipped, so a folder that holds other things, eg the project root, needs its own `!` patterns: `directory(".", { files: ["**/*.md", "!node_modules/**"] })`.
 
@@ -104,7 +104,7 @@ The same collection as a list (use `z.object(...)`, or include `slug: z.string()
 - A list keeps its order. A map keeps the order of its keys, except that keys that are whole numbers, eg `2026`, come first, in numeric order, as in any JavaScript object.
 - In a list, `slug` stays in `metadata` if the schema keeps it. In a map, the key is the slug, so an entry with its own `slug` is an error.
 - An entry without a slug, an entry that isn't keys and values, or a slug used twice is an error that points at its line. Errors in the schema point at the key inside the entry, in JSON too.
-- While the file has any of these errors, `vite build` fails and dev leaves out every entry in it.
+- While the file has any of these errors, `vite build` fails. In dev, a schema error leaves out only its own entry, and any other error above leaves out every entry in the file.
 - An empty file, list or map warns that the collection is empty. A missing file is an error.
 
 `single: true` loads the whole file as one entry, for settings that appear once. Its slug is the file's `slug` key, or the file name without the extension:
@@ -148,7 +148,7 @@ Each entry has a `slug`, and optionally `metadata`, `body` and `file`. `load` re
 
 - `collection`: the collection's name
 - `root`: the project root, as an absolute path
-- `dev`: whether the Vite dev server is running
+- `dev`: `true` in the Vite dev server and `tomekit watch`, `false` in a build, `vite build --watch` included
 - `watch`: marks files whose changes rerun `load` in dev, `vite build --watch` and `tomekit watch`
 
 Return `issues` for entries that couldn't load and `warnings` for anything else worth saying. The other entries still load. Set an issue's `slug` to the entry's slug, so a [reference](#references) to that entry says it has errors, not that it doesn't exist. An entry that isn't an object, or whose `file` isn't one, eg `null` from an API, is an error on that entry. A `load` that throws fails the whole collection.

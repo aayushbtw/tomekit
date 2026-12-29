@@ -130,7 +130,7 @@ interface Match {
 
 const EXTENSION_GLOB = /^\*\*\/\*(?<ending>\.[\w.-]+)$/u;
 
-// Like Node's glob, which lowercases both sides on macOS.
+// Node's glob ignores case on macOS and Windows. Windows always uses that glob, so only macOS is checked here.
 const IGNORES_CASE = process.platform === "darwin";
 
 const [NODE_MAJOR = 0, NODE_MINOR = 0] = process.versions.node

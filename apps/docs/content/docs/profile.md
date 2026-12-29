@@ -33,7 +33,7 @@ Stages add up to the total. Indented phases are CPU time summed over entries, an
 The unindented rows are stages. They run one after another, so they add up to the total:
 
 - `snapshot`: checking whether anything changed since the last build. When nothing did, `vite build`, `tomekit build` and `tomekit/register` stop here and every other row is 0. See [Builds where nothing changed](/transform#builds-where-nothing-changed).
-- `config`: importing `tomekit.config.ts`, only when it or a file it imports changed, and working out whether the cache still holds.
+- `config`: importing `tomekit.config.ts`, once per process and again when it or a file it imports changes, and working out whether the cache still holds.
 - `collections`: running every loader, schema and transform.
 - `unique`: checking [unique fields](/collections#unique-fields).
 - `references`: checking [references](/collections#references) between collections.

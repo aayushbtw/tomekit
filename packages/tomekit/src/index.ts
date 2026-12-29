@@ -111,7 +111,7 @@ interface Entry<TFile extends FileInfo | undefined = FileInfo | undefined> {
 interface LoadContext {
   /** The name of the collection, eg `posts`. */
   collection: string;
-  /** Whether the Vite dev server is running, as opposed to a build. */
+  /** Whether content is built for the Vite dev server or `tomekit watch`, as opposed to a build. */
   dev: boolean;
   /** The project root, as an absolute path. */
   root: string;
@@ -211,7 +211,7 @@ interface TransformContext<TName extends string = string> {
   /** The name of the collection, eg `posts`. */
   collection: TName;
   /**
-   * Whether the Vite dev server is running, as opposed to a build.
+   * Whether content is built for the Vite dev server or `tomekit watch`, as opposed to a build.
    *
    * @example
    * ```ts

@@ -37,7 +37,7 @@ export default defineConfig({
 The second argument holds:
 
 - `collection`: the collection's name
-- `dev`: whether the Vite dev server is running
+- `dev`: `true` in the Vite dev server and `tomekit watch`, `false` in a build, `vite build --watch` included
 - `image`: reads an image's size and gives its URL, see [Images](#images)
 - `readFile`: reads another file, see [Reading other files](#reading-other-files)
 - `skip`: leaves the document out, see below
