@@ -27,20 +27,3 @@ overrides:
   undici@>=7 <7.30.1: ^7.30.1
   ws@>=8 <8.23.0: ^8.23.0
   zod@>=4 <4.6.7: ^4.6.7
-minimumReleaseAgeExclude:
-  - "@void/deploy-cloudflare@1.20.0"
-  - "@void/deploy-core@1.20.0"
-  - "@void/edge@1.20.0"
-  - "@void/isr@1.20.0"
-  - "@void/platform@1.20.0"
-  - "@voidzero-dev/vite-plus-core@8.4.5000"
-  - "@voidzero-dev/vite-plus-darwin-arm64@1.12.0"
-  - "@voidzero-dev/vite-plus-darwin-x64@1.12.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.12.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.12.0"
-  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.12.0"
-  - "@voidzero-dev/vite-plus-linux-x64-musl@1.12.0"
-  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.12.0"
-  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.12.0"
-  - vite-plus@1.12.0
-  - void@1.20.0

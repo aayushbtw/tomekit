@@ -135,9 +135,4 @@ function checkReferences(
   return { errors, leftOut };
 }
 
-export {
-  checkReferences,
-  type ReferencedCollection,
-  type ReferenceResult,
-  type References,
-};
+export { checkReferences, type ReferencedCollection, type References };

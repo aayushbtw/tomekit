@@ -7,7 +7,7 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 
 import { site } from "./src/lib/site";
 
-const config = defineConfig({
+export default defineConfig({
   plugins: lazyPlugins(async () => {
     // Tests cover plain modules, and the plugins keep Vitest's servers from closing.
     if (process.env.VITEST !== undefined) {
@@ -28,9 +28,8 @@ const config = defineConfig({
           { path: "/robots.txt" },
           { path: "/sitemap.xml" },
         ],
-        // `errors.html`, not `errors/index.html`: void's static deploy forces auto trailing
-        // slashes, which redirect a directory index to `/errors/` but serve a file as is.
-        // Until voidzero-dev/void#580 lets `html_handling` through.
+        // Flat files: the host serves `404.html` for missing pages, and its default trailing-slash
+        // handling would redirect `errors/index.html` to `/errors/`.
         prerender: {
           autoSubfolderIndex: false,
           crawlLinks: true,
@@ -60,5 +59,3 @@ const config = defineConfig({
     },
   },
 });
-
-export default config;

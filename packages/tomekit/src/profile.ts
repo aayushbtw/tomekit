@@ -1,7 +1,5 @@
 import type { LoadContext } from "./index";
 
-const ENV = "TOMEKIT_PROFILE";
-
 /** The `performance.measure` name each profiled build is recorded under. */
 const MEASURE = "tomekit";
 
@@ -58,8 +56,8 @@ interface PhaseRecorder {
   time: <T>(phase: Phase, work: () => T) => T;
 }
 
-function isProfiling(env: NodeJS.ProcessEnv = process.env): boolean {
-  const value = env[ENV];
+function isProfiling(): boolean {
+  const value = process.env.TOMEKIT_PROFILE;
 
   return value !== undefined && value !== "" && value !== "0";
 }
@@ -206,17 +204,13 @@ class Profile implements PhaseRecorder {
 }
 
 export {
-  ENV,
   isProfiled,
   isProfiling,
   MEASURE,
-  type Phase,
   PHASES,
   type PhaseRecorder,
   Profile,
   PROFILE,
-  type ProfileData,
-  type Stage,
   STAGES,
   timed,
 };

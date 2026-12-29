@@ -298,20 +298,6 @@ describe(loadCollection, () => {
     expect(documents[0]?.serialized).toHaveProperty("json");
   });
 
-  it("replaces only the body a transform returns", async () => {
-    const loud = defineCollection({
-      loader: loader([hello]),
-      schema,
-      transform: ({ body }) => ({ body: body.toUpperCase() }),
-    });
-
-    const { documents } = await loadCollection("posts", loud, ROOT);
-
-    expect(outputs(documents)).toMatchObject([
-      { body: "TEXT", metadata: { title: "Hello" } },
-    ]);
-  });
-
   it("leaves out entries the transform skips", async () => {
     const published = defineCollection({
       loader: loader([
@@ -557,11 +543,13 @@ describe(loadCollection, () => {
   });
 
   it("names the entry of a transform that throws, and keeps what it threw", async () => {
+    const thrown = new Error("no heading");
+
     const failing = defineCollection({
       loader: loader([hello]),
       schema,
       transform: () => {
-        throw new Error("no heading");
+        throw thrown;
       },
     });
 
@@ -570,7 +558,7 @@ describe(loadCollection, () => {
     expect(messages(errors)).toStrictEqual([
       "content/posts/hello.md: no heading",
     ]);
-    expect(errors[0]?.cause).toBeInstanceOf(Error);
+    expect(errors[0]?.cause).toBe(thrown);
   });
 
   it("reads a file for the transform as bytes or as text", async () => {

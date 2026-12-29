@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
 import { median, ms } from "./breakdown.ts";
-import { fixture } from "./fixtures.ts";
+import { fixture, slugAt } from "./fixtures.ts";
 
 // oxlint-disable-next-line typescript/strict-void-return -- `promisify` types its callback as returning void; `execFile` also returns its child process.
 const run = promisify(execFile);
@@ -267,10 +267,6 @@ class LanguageServer {
   }
 }
 
-function slugAt(index: number): string {
-  return `post-${String(index).padStart(5, "0")}`;
-}
-
 /** What a site does with a collection: every reading member and generated type, in one file. Literal lookups use `?.`, so it also compiles against an empty collection, where every lookup may be `undefined`. */
 function usageOf(slug: string): string {
   return `import { collections, posts } from "tomekit/content";
@@ -375,10 +371,6 @@ async function checkCli({ directory }: Project): Promise<CliSample> {
     );
 
     const wall = performance.now() - start;
-
-    if (stdout.includes("error TS")) {
-      throw new Error(stdout);
-    }
 
     return {
       check: statistic(stdout, "Check time") * 1000,

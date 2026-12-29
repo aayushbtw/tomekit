@@ -20,6 +20,8 @@ export default defineConfig({
   test: {
     coverage: { include: ["src/**"] },
     expect: { poll: { timeout: 5000 } },
+    // Leaves out the tests `@tanstack/oracles` adds to compare two runs of its driver. The laws already judge every run.
+    testNamePattern: /^(?!.*\bdeterminism: )/u,
     testTimeout: 20_000,
   },
 });

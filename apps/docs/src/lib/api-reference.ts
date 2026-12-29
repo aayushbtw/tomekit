@@ -158,7 +158,6 @@ const kinds: readonly KindInfo[] = [
 
 const nodeKinds = new Map<string, Kind>([
   ["ClassDeclaration", "Class"],
-  ["FunctionDeclaration", "Function"],
   ["TSDeclareFunction", "Function"],
   ["TSInterfaceDeclaration", "Interface"],
   ["TSTypeAliasDeclaration", "Type Alias"],
@@ -707,7 +706,7 @@ function memberSection(item: Item, group: MemberGroup) {
 
 function memberSections(item: Item) {
   const [first] = item.resolved.nodes;
-  const groups = first === undefined ? [] : memberGroups(first);
+  const groups = memberGroups(first);
 
   return memberCategories.flatMap((category) => {
     const sections = groups.flatMap((group) =>
@@ -798,8 +797,8 @@ function itemPage(item: Item) {
     definedIn(item, item.source.node.start),
     doc?.summary ?? "",
     doc?.remarks ?? "",
-    ...(first === undefined ? [] : extendsSection(first)),
-    ...(first?.type === "TSDeclareFunction"
+    ...extendsSection(first),
+    ...(first.type === "TSDeclareFunction"
       ? [...parameterSections(item, first), ...returnsSection(item, first)]
       : []),
     ...(doc === undefined || doc.examples.length === 0

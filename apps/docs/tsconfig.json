@@ -6,7 +6,6 @@
     "module": "ESNext",
     "paths": {
       "#/*": ["./src/*"],
-      "@/*": ["./src/*"],
       "tomekit/content*": ["./.tomekit/content*"]
     },
     "lib": ["ES2023", "DOM", "DOM.Iterable"],

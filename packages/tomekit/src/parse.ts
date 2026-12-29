@@ -551,12 +551,12 @@ function parseEntries({
 export {
   formatOf,
   isLocated,
+  isSlug,
   type Locate,
   LOCATE,
   type LocatedEntry,
   parse,
   parseEntries,
-  type ParseResult,
   pathSlug,
   type Position,
 };

@@ -12,7 +12,6 @@ import { isBuildProfile, isMode, isTool, MODES, TOOLS } from "./tools.ts";
 import type { BuildProfile, Mode, Result, Tool } from "./tools.ts";
 
 interface Post {
-  body: string;
   title: string;
 }
 

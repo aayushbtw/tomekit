@@ -6,16 +6,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { writeTypes } from "../src/generate";
 import { createProject } from "./project";
 
-async function project() {
-  const created = await createProject({});
-
-  return created.root;
-}
-
-function byName(left: string, right: string) {
-  return left.localeCompare(right);
-}
-
 function many(count: number) {
   return [
     {
@@ -27,7 +17,7 @@ function many(count: number) {
 
 describe(writeTypes, () => {
   it("writes one file with every collection's name and slugs", async () => {
-    const root = await project();
+    const { root } = await createProject({});
     const directory = path.join(root, ".tomekit");
 
     const changed = await writeTypes(
@@ -57,7 +47,7 @@ describe(writeTypes, () => {
   });
 
   it("exports the tomekit/content fallback's names plus one per collection", async () => {
-    const root = await project();
+    const { root } = await createProject({});
     const directory = path.join(root, ".tomekit");
 
     await writeTypes(directory, path.join(root, "tomekit.config.ts"), [
@@ -85,13 +75,13 @@ describe(writeTypes, () => {
       .map((name) => name.replace(/^\s*type\s+/u, "").trim())
       .filter((name) => name !== "");
 
-    expect(generatedNames.toSorted(byName)).toStrictEqual(
-      [...fallbackNames, "posts"].toSorted(byName)
+    expect(generatedNames.toSorted()).toStrictEqual(
+      [...fallbackNames, "posts"].toSorted()
     );
   });
 
   it("imports a config inside the types folder by a ./ path", async () => {
-    const root = await project();
+    const { root } = await createProject({});
 
     await writeTypes(root, path.join(root, "tomekit.config.ts"), [
       { name: "posts", slugs: [] },
@@ -103,7 +93,7 @@ describe(writeTypes, () => {
   });
 
   it("replaces the file whole, so a reader never sees half of it", async () => {
-    const root = await project();
+    const { root } = await createProject({});
     const configPath = path.join(root, "tomekit.config.ts");
     const file = path.join(root, "content.d.ts");
 
@@ -137,7 +127,7 @@ describe(writeTypes, () => {
   });
 
   it("writes nothing when the types are unchanged", async () => {
-    const root = await project();
+    const { root } = await createProject({});
     const directory = path.join(root, ".tomekit");
     const configPath = path.join(root, "tomekit.config.ts");
     const posts = { name: "posts", slugs: ["hello"] };

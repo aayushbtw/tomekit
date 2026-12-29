@@ -8,9 +8,7 @@ import { defineConfig } from "vite-plus";
 
 const ignorePatterns = [
   ...(ultracite.ignorePatterns ?? []),
-  "**/routeTree.gen.ts",
   // Only valid inside a generated fixture, where each tool's module exists.
-  "apps/bench/template/entries/**",
   "apps/bench/template/*/entry-*.ts",
 ];
 

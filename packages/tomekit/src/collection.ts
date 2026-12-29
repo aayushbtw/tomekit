@@ -4,7 +4,7 @@ import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
-import { hasStableEntries, isMissing, REBUILDS } from "./directory";
+import { escapeGlob, hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
 import {
@@ -25,9 +25,9 @@ import type {
   Source,
   TransformContext,
 } from "./index";
-import { isNumber, isObject, isString } from "./kind";
+import { isNumber, isObject, isString, messageOf } from "./kind";
 import { isFileModule, moduleSourceOf } from "./module";
-import { isLocated, LOCATE } from "./parse";
+import { isLocated, isSlug, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
 import type { Profile } from "./profile";
@@ -140,26 +140,14 @@ function fileOf(entry: Entry): ContentValue {
   return file;
 }
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-function isSlug(value: unknown): value is string {
-  return isString(value) && value !== "";
-}
-
 function reportedSlugs(issues: LoadResult["issues"] = []): string[] {
   return issues.flatMap(({ slug }) => (isSlug(slug) ? [slug] : []));
 }
 
 async function isFile(file: string): Promise<boolean> {
-  try {
-    const stats = await stat(file);
+  const stats = await statIfPresent(file);
 
-    return stats.isFile();
-  } catch {
-    return false;
-  }
+  return stats?.isFile() ?? false;
 }
 
 async function statIfPresent(file: string): Promise<Stats | undefined> {
@@ -423,8 +411,7 @@ async function transformSource(
   const recorded = new Map<string, FileStat>();
   const readFile = fileReader(root, recorded, readFiles);
 
-  // Awaited apart from the call, so a profile times only the transform's synchronous part, not other entries' work.
-  const pending = timed(profile, "transform", () =>
+  const result: unknown = await timed(profile, "transform", () =>
     collection.transform
       ? collection.transform(source, {
           collection: name,
@@ -435,8 +422,6 @@ async function transformSource(
         })
       : {}
   );
-
-  const result: unknown = await pending;
 
   if (result instanceof Skipped) {
     return {
@@ -540,17 +525,14 @@ async function buildEntry(
     subject: ContentSubject;
   }
 ): Promise<EntryResult> {
-  // Awaited apart from the call, like `transform`.
-  const validating = timed(
-    profile,
-    "validate",
-    async () => await validate(entry, metadata, collection.schema, locate)
-  );
-
   let validated: ValidateResult;
 
   try {
-    validated = await validating;
+    validated = await timed(
+      profile,
+      "validate",
+      async () => await validate(entry, metadata, collection.schema, locate)
+    );
   } catch (error) {
     return failure(subject, error);
   }
@@ -728,14 +710,15 @@ async function loadCollection(
 
   function watch(patterns: Glob | readonly Glob[]) {
     const list = [patterns].flat();
+    const base = escapeGlob(root);
 
     watched.push({
       exclude: list
         .filter((pattern) => pattern.startsWith("!"))
-        .map((pattern) => path.resolve(root, pattern.slice(1))),
+        .map((pattern) => path.resolve(base, pattern.slice(1))),
       include: list
         .filter((pattern) => !pattern.startsWith("!"))
-        .map((pattern) => path.resolve(root, pattern)),
+        .map((pattern) => path.resolve(base, pattern)),
     });
     onWatch?.();
   }
@@ -839,7 +822,6 @@ async function loadCollection(
     cache !== undefined && pruneCache(cache, before, loaded.entries);
 
   const bySlug = new Map<string, BuiltDocument>();
-  const documents: BuiltDocument[] = [];
   const broken = new Set<string>();
   const skipped = new Map<string, string | undefined>();
 
@@ -870,13 +852,12 @@ async function loadCollection(
     }
 
     bySlug.set(document.slug, document);
-    documents.push(document);
   }
 
   return {
     broken: new Set([...broken, ...reportedSlugs(loaded.issues)]),
     cacheChanged,
-    documents,
+    documents: [...bySlug.values()],
     errors,
     failed: false,
     readFiles,

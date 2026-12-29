@@ -1,6 +1,6 @@
 import { TomekitError } from "./tomekit-error";
 
-/** `tomekit/content` was used in a way the Vite plugin cannot serve. */
+/** The base of errors about how the Vite plugin or `cached()` is set up, eg `tomekit/content` imported without the plugin. */
 class PluginError extends TomekitError {
   override name = "PluginError";
 }

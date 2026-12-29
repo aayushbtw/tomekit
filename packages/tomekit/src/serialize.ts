@@ -75,14 +75,6 @@ function listSource(items: readonly Serialized[]): string {
 }
 
 function number(value: number): string {
-  if (Number.isNaN(value)) {
-    return "NaN";
-  }
-
-  if (!Number.isFinite(value)) {
-    return value > 0 ? "Infinity" : "-Infinity";
-  }
-
   return Object.is(value, -0) ? "-0" : String(value);
 }
 

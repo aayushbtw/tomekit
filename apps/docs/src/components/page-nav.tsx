@@ -69,10 +69,6 @@ const styles = stylex.create({
 });
 
 function PageNav({ next, previous }: PageNavProps) {
-  if (!previous && !next) {
-    return null;
-  }
-
   return (
     <nav {...stylex.props(typography.sm, styles.nav)}>
       {previous ? (
