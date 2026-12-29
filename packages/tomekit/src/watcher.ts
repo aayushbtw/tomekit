@@ -1,4 +1,4 @@
-import { statSync, watch } from "node:fs";
+import { existsSync, statSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import path from "node:path";
 
@@ -6,6 +6,12 @@ import type { WatchTarget } from "./builder";
 
 /** Collects changes this long before reporting them, so a save that touches several files rebuilds once. */
 const SETTLE_MS = 5;
+
+/** Longer than a watcher takes to start. On macOS, opening or closing one restarts the others, and no change made meanwhile is reported. */
+const START_MS = 100;
+
+/** Stops a loader or transform that watches something new on every run from rebuilding forever. */
+const MAX_RECHECKS = 3;
 
 const DOT_SEGMENT = /(?:^|[\\/])\./u;
 
@@ -48,6 +54,13 @@ function nearestExisting(file: string): Found {
   }
 }
 
+/** Changes when `folder` is deleted and made again, since on Linux a watcher stays on the deleted one. */
+function identityOf(folder: string): string {
+  const stats = statSync(folder, { throwIfNoEntry: false });
+
+  return `${stats?.ino}:${stats?.birthtimeMs}`;
+}
+
 interface Watch {
   folder: string;
   ignore?: (name: string) => boolean;
@@ -60,7 +73,7 @@ function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
 
   if (found.path !== target) {
     return [
-      `missing:${found.path}:${target}:${patterns}`,
+      `missing:${found.path}:${identityOf(found.path)}:${target}:${patterns}`,
       {
         folder: found.path,
         ignore: (name) => {
@@ -78,17 +91,26 @@ function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
   if (!found.folder) {
     const folder = path.dirname(target);
 
-    return [`file:${folder}`, { folder, recursive: false }];
+    return [
+      `file:${folder}:${identityOf(folder)}`,
+      { folder, recursive: false },
+    ];
   }
 
   return [
-    `folder:${target}:${patterns}`,
+    `folder:${target}:${identityOf(target)}:${patterns}`,
     {
       folder: target,
       ignore: (name) => ignored(target, name, ignore),
       recursive: true,
     },
   ];
+}
+
+interface Opened {
+  /** What the target is watched under. */
+  key: string;
+  recursive: boolean;
 }
 
 /**
@@ -98,50 +120,83 @@ function watchOf({ ignore, path: target }: WatchTarget): [string, Watch] {
  */
 class FileWatcher {
   readonly #onChange: (files: readonly string[]) => Promise<void> | void;
+  readonly #matters: (file: string) => boolean;
   readonly #watchers = new Map<string, FSWatcher>();
   readonly #changed = new Set<string>();
+  /** The files in `#changed` that a watcher reported. */
+  readonly #seen = new Set<string>();
+  /** What can have changed unseen while watchers opened or closed, reported once they have started. */
+  readonly #unseen = new Set<string>();
+  #unseenTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether a watcher opened or closed since the last build ended. */
+  #restarted = false;
+  /** How many times `#unseen` was reported since a change that matters was seen. */
+  #rechecks = 0;
+  #started = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #reporting = false;
   #closed = false;
 
-  constructor(onChange: (files: readonly string[]) => Promise<void> | void) {
+  /** Calls `onChange` with the changed files that `matters` returns true for, if any. */
+  constructor(
+    onChange: (files: readonly string[]) => Promise<void> | void,
+    matters: (file: string) => boolean = () => true
+  ) {
     this.#onChange = onChange;
+    this.#matters = matters;
   }
 
-  watch(targets: readonly WatchTarget[]) {
+  /** Watches `targets`, and nothing else once a build is no longer `loading`: until then, it may still read a file that `targets` lacks. */
+  watch(
+    targets: readonly WatchTarget[],
+    { loading = false }: { loading?: boolean } = {}
+  ) {
     if (this.#closed) {
       return;
     }
 
-    const wanted = new Map(targets.map((target) => watchOf(target)));
+    const wanted = new Set<string>();
+    const folders: string[] = [];
+
+    for (const target of targets) {
+      const { key, recursive } = this.#open(target);
+      wanted.add(key);
+
+      if (recursive) {
+        folders.push(target.path);
+      }
+    }
+
+    if (loading) {
+      return;
+    }
+
+    const canRecheck = this.#rechecks < MAX_RECHECKS;
 
     for (const [key, watcher] of this.#watchers) {
-      if (!wanted.has(key)) {
+      // Each close restarts the rest, so what is no longer wanted stays open while no recheck would find the changes that loses.
+      if (canRecheck && !wanted.has(key)) {
         watcher.close();
         this.#watchers.delete(key);
+        this.#restarted = true;
       }
     }
 
-    for (const [key, { folder, ignore, recursive }] of wanted) {
-      if (!this.#watchers.has(key)) {
-        this.#watchers.set(
-          key,
-          watch(
-            folder,
-            // On Linux, Node doesn't watch an ignored folder at all, eg `node_modules`.
-            { ignore, recursive },
-            (_event, name) => {
-              this.#add(name === null ? folder : path.join(folder, name));
-            }
-          )
-        );
-      }
+    if (!this.#started) {
+      // The first build opens every watcher, and isn't worth running twice.
+      this.#started = true;
+      this.#unseen.clear();
+    } else if (this.#restarted && canRecheck) {
+      this.#reportUnseen(folders);
     }
+
+    this.#restarted = false;
   }
 
   close() {
     this.#closed = true;
     clearTimeout(this.#timer);
+    this.#cancelRecheck();
     this.#changed.clear();
 
     for (const watcher of this.#watchers.values()) {
@@ -149,6 +204,77 @@ class FileWatcher {
     }
 
     this.#watchers.clear();
+  }
+
+  #open(target: WatchTarget): Opened {
+    const [key, { folder, ignore, recursive }] = watchOf(target);
+
+    if (this.#watchers.has(key)) {
+      return { key, recursive };
+    }
+
+    const opened = performance.now();
+    const afterFirstBuild = this.#started;
+
+    try {
+      this.#watchers.set(
+        key,
+        watch(
+          folder,
+          // On Linux, Node doesn't watch an ignored folder at all, eg `node_modules`.
+          { ignore, recursive },
+          (_event, name) => {
+            const file = name === null ? folder : path.join(folder, name);
+
+            // macOS also reports what happened just before a watcher opened, eg a loader making the folder it watches.
+            if (afterFirstBuild && performance.now() - opened < START_MS) {
+              this.#unseen.add(file);
+
+              return;
+            }
+
+            this.#seen.add(file);
+            this.#add(file);
+          }
+        )
+      );
+    } catch (error) {
+      // Deleted since `watchOf` found it, so its nearest existing folder is watched instead.
+      if (!existsSync(folder)) {
+        return this.#open(target);
+      }
+
+      throw error;
+    }
+
+    this.#cancelRecheck();
+    this.#restarted = true;
+    this.#unseen.add(target.path);
+
+    return { key, recursive };
+  }
+
+  #reportUnseen(folders: readonly string[]) {
+    for (const folder of folders) {
+      this.#unseen.add(folder);
+    }
+
+    this.#cancelRecheck();
+    this.#unseenTimer = setTimeout(() => {
+      this.#unseenTimer = undefined;
+      this.#rechecks += 1;
+
+      for (const file of this.#unseen) {
+        this.#add(file);
+      }
+
+      this.#unseen.clear();
+    }, START_MS);
+  }
+
+  #cancelRecheck() {
+    clearTimeout(this.#unseenTimer);
+    this.#unseenTimer = undefined;
   }
 
   #add(file: string) {
@@ -164,8 +290,20 @@ class FileWatcher {
       return;
     }
 
-    const files = [...this.#changed];
+    // Every file, not just until the first match: `matters` drops what each one invalidates.
+    const files = [...this.#changed].filter((file) => this.#matters(file));
+
+    if (files.some((file) => this.#seen.has(file))) {
+      this.#rechecks = 0;
+    }
+
     this.#changed.clear();
+    this.#seen.clear();
+
+    if (files.length === 0) {
+      return;
+    }
+
     this.#reporting = true;
 
     try {

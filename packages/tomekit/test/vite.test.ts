@@ -1,5 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { build, createLogger, createServer } from "vite";
 import type { HotPayload, ServerOptions, ViteDevServer } from "vite";
@@ -241,6 +242,31 @@ async function start(
   return { messages, project, server };
 }
 
+const temporaryFolders = `
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { defineConfig } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: {
+        load: async ({ root, watch }) => {
+          globalThis.tomekitRuns = (globalThis.tomekitRuns ?? 0) + 1;
+          const folder = \`temporary/\${globalThis.tomekitRuns}\`;
+          await mkdir(path.join(root, folder), { recursive: true });
+          watch("content/**/*.md");
+          watch(\`\${folder}/**\`);
+          return { entries: [] };
+        },
+      },
+      schema: z.object({}),
+    },
+  },
+});
+`;
+
 const HELLO = "---\ntitle: Hello\ndate: 2026-03-27\n---\n";
 
 const LATER = "---\ntitle: Later\ndate: 2026-04-01\n---\n";
@@ -295,6 +321,28 @@ describe("tomekit()", () => {
         width: 20,
       },
     });
+  });
+
+  it("stops rebuilding when a loader makes and watches another folder on every load", async () => {
+    const { project, server: dev } = await start({
+      "content/hello.md": HELLO,
+      "tomekit.config.ts": temporaryFolders,
+    });
+
+    await loadCollections(dev);
+    await sleep(300);
+    await project.write({ "content/hello.md": LATER });
+    await sleep(1500);
+
+    const runs = globalThis.tomekitRuns;
+
+    expect(runs).toBeGreaterThan(1);
+
+    // As a page that reloads does.
+    await loadCollections(dev);
+    await sleep(500);
+
+    expect(globalThis.tomekitRuns).toBe(runs);
   });
 
   it("reloads for a new file and reruns only what changed", async () => {

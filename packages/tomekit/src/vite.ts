@@ -154,14 +154,7 @@ function tomekit({
     }
   }
 
-  async function reload(dev: ViteDevServer, files: readonly string[]) {
-    // Every file, not just until the first match: each one drops what it invalidates.
-    const changed = files.filter((file) => builder?.changed(file) === true);
-
-    if (changed.length === 0) {
-      return;
-    }
-
+  async function reload(dev: ViteDevServer) {
     const previous = latest;
 
     // Invalidated now, so any import from here on waits for the new build.
@@ -247,8 +240,8 @@ function tomekit({
       builder = new ContentBuilder({
         configPath: path.resolve(root, config),
         dev: resolved.command === "serve",
-        onWatch: (targets) => {
-          watcher?.watch(targets);
+        onWatch: (targets, { loading }) => {
+          watcher?.watch(targets, { loading });
         },
         rebuilds: resolved.command === "serve" || resolved.build.watch !== null,
         root,
@@ -277,9 +270,12 @@ function tomekit({
 
     configureServer(dev) {
       server = dev;
-      watcher = new FileWatcher(async (files) => {
-        await reload(dev, files);
-      });
+      watcher = new FileWatcher(
+        async () => {
+          await reload(dev);
+        },
+        (file) => builder?.changed(file) === true
+      );
       dev.environments.client.hot.on("vite:client:connect", (_data, client) => {
         const payload = errorPayload(latest?.errors ?? []);
 

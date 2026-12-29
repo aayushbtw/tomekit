@@ -71,18 +71,17 @@ async function watch(
   options: BuilderOptions,
   { logger, signal }: CliOptions
 ): Promise<void> {
-  const watcher = new FileWatcher(async (files) => {
-    const changed = files.filter((file) => builder.changed(file));
-
-    if (changed.length > 0) {
+  const watcher = new FileWatcher(
+    async () => {
       await buildOnce(builder, logger);
-    }
-  });
+    },
+    (file) => builder.changed(file)
+  );
 
   const builder = new ContentBuilder({
     ...options,
-    onWatch: (targets) => {
-      watcher.watch(targets);
+    onWatch: (targets, { loading }) => {
+      watcher.watch(targets, { loading });
     },
   });
 
