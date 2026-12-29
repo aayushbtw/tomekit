@@ -4,7 +4,7 @@ import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
-import { hasStableEntries, isMissing, REBUILDS } from "./directory";
+import { escapeGlob, hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
 import { assertTransformResult, buildDocument } from "./document";
 import {
@@ -728,14 +728,15 @@ async function loadCollection(
 
   function watch(patterns: Glob | readonly Glob[]) {
     const list = [patterns].flat();
+    const base = escapeGlob(root);
 
     watched.push({
       exclude: list
         .filter((pattern) => pattern.startsWith("!"))
-        .map((pattern) => path.resolve(root, pattern.slice(1))),
+        .map((pattern) => path.resolve(base, pattern.slice(1))),
       include: list
         .filter((pattern) => !pattern.startsWith("!"))
-        .map((pattern) => path.resolve(root, pattern)),
+        .map((pattern) => path.resolve(base, pattern)),
     });
     onWatch?.();
   }
