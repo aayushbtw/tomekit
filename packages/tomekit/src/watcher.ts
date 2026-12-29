@@ -171,8 +171,11 @@ class FileWatcher {
       return;
     }
 
+    const canRecheck = this.#rechecks < MAX_RECHECKS;
+
     for (const [key, watcher] of this.#watchers) {
-      if (!wanted.has(key)) {
+      // Each close restarts the rest, so what is no longer wanted stays open while no recheck would find the changes that loses.
+      if (canRecheck && !wanted.has(key)) {
         watcher.close();
         this.#watchers.delete(key);
         this.#restarted = true;
@@ -183,7 +186,7 @@ class FileWatcher {
       // The first build opens every watcher, and isn't worth running twice.
       this.#started = true;
       this.#unseen.clear();
-    } else if (this.#restarted && this.#rechecks < MAX_RECHECKS) {
+    } else if (this.#restarted && canRecheck) {
       this.#reportUnseen(folders);
     }
 
