@@ -1,10 +1,14 @@
+import { rmSync, watch } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { FileWatcher, ignored } from "../src/watcher";
 import { createProject } from "./project";
+
+vi.mock(import("node:fs"), { spy: true });
 
 // Tests write more than once: on macOS, a write made while a watcher starts or stops is never reported.
 
@@ -46,6 +50,118 @@ describe(FileWatcher, () => {
     expect(
       reported.filter((file) => /\.cache|drafts/u.test(file))
     ).toStrictEqual([]);
+  });
+});
+
+describe("FileWatcher after its first build", () => {
+  it("reports what it watches when a watcher opens or closes, since macOS drops changes made then", async () => {
+    const project = await createProject({
+      "assets/a.png": "",
+      "content/a.md": "",
+    });
+
+    const content = { ignore: [], path: path.join(project.root, "content") };
+    const image = { ignore: [], path: path.join(project.root, "assets/a.png") };
+    const reported: string[] = [];
+
+    const watcher = new FileWatcher((files) => {
+      reported.push(...files);
+    });
+
+    onTestFinished(() => {
+      watcher.close();
+    });
+
+    watcher.watch([content]);
+    // Events from creating the project can still arrive.
+    await sleep(300);
+    reported.length = 0;
+
+    watcher.watch([content, image]);
+
+    await expect
+      .poll(() => reported)
+      .toStrictEqual(expect.arrayContaining([content.path, image.path]));
+
+    await sleep(300);
+    reported.length = 0;
+
+    watcher.watch([content]);
+
+    await expect.poll(() => reported).toContain(content.path);
+
+    await sleep(300);
+    reported.length = 0;
+
+    watcher.watch([content]);
+    await sleep(300);
+
+    expect(reported).toStrictEqual([]);
+  });
+});
+
+describe("FileWatcher on a file whose folder is deleted and made again", () => {
+  it("still reports the file", async () => {
+    const project = await createProject({ "assets/a.png": "" });
+    const assets = path.join(project.root, "assets");
+    const target = { ignore: [], path: path.join(assets, "a.png") };
+    const reported: string[] = [];
+
+    const watcher = new FileWatcher((files) => {
+      reported.push(...files);
+    });
+
+    onTestFinished(() => {
+      watcher.close();
+    });
+
+    watcher.watch([target]);
+    await rm(assets, { recursive: true });
+    await mkdir(assets);
+    await project.write({ "assets/a.png": "" });
+    watcher.watch([target]);
+    await sleep(300);
+    reported.length = 0;
+
+    await expect
+      .poll(async () => {
+        await project.write({ "assets/a.png": "changed" });
+
+        return reported;
+      })
+      .toContain(target.path);
+  });
+});
+
+describe("FileWatcher on a file whose folder is deleted as it starts watching", () => {
+  it("reports the file once it is made again", async () => {
+    const project = await createProject({ "assets/a.png": "" });
+    const assets = path.join(project.root, "assets");
+    const file = path.join(assets, "a.png");
+    const reported: string[] = [];
+
+    const watcher = new FileWatcher((files) => {
+      reported.push(...files);
+    });
+
+    onTestFinished(() => {
+      watcher.close();
+    });
+
+    vi.mocked(watch).mockImplementationOnce(() => {
+      rmSync(assets, { recursive: true });
+
+      throw new Error("ENOENT: no such file or directory, watch");
+    });
+    watcher.watch([{ ignore: [], path: file }]);
+
+    await expect
+      .poll(async () => {
+        await project.write({ "assets/a.png": "" });
+
+        return reported;
+      })
+      .toContain(file);
   });
 });
 

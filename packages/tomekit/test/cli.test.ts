@@ -1,13 +1,16 @@
+import { watch } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { run } from "../src/cli";
 import type { CliLogger } from "../src/cli";
 import { isObject } from "../src/kind";
 import { createProject, SOURCE } from "./project";
+
+vi.mock(import("node:fs"), { spy: true });
 
 const config = `
 import { z } from "zod";
@@ -35,6 +38,27 @@ export default defineConfig({
       transform: async (_source, { readFile }) => ({
         body: await readFile("snippets/deep/hello.ts", "utf-8").catch(() => "none"),
       }),
+    },
+  },
+});
+`;
+
+// Reads the file named in the frontmatter, then waits for the gate.
+const gatedReading = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.strictObject({ reads: z.string(), title: z.string() }),
+      transform: async ({ metadata }, { readFile }) => {
+        const body = await readFile(metadata.reads, "utf-8");
+        globalThis.tomekitStarted = true;
+        await globalThis.tomekitGate;
+        return { body };
+      },
     },
   },
 });
@@ -76,6 +100,25 @@ export default defineConfig({
       transform: () => {
         globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
         return { body: \`run \${globalThis.tomekitTransforms}\` };
+      },
+    },
+  },
+});
+`;
+
+// Each run reads another folder, and a failed transform's result is never reused.
+const readingAnother = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.strictObject({ title: z.string() }),
+      transform: async (_source, { readFile }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+        await readFile(\`snippets/\${globalThis.tomekitTransforms}/a.ts\`, "utf-8");
       },
     },
   },
@@ -138,6 +181,10 @@ async function importModule(root: string) {
   }
 
   return module.posts;
+}
+
+function readingPost(title: string, reads: string) {
+  return `---\ntitle: ${title}\nreads: ${reads}\n---\n`;
 }
 
 describe("tomekit build", () => {
@@ -268,6 +315,106 @@ describe("tomekit watch", () => {
         return content.slugs();
       })
       .toStrictEqual(["two"]);
+  });
+
+  it("rebuilds after a file a transform read changes while a later build runs", async () => {
+    onTestFinished(() => {
+      globalThis.tomekitGate = undefined;
+      globalThis.tomekitStarted = undefined;
+    });
+
+    const project = await setup({
+      "content/posts/hello.md": readingPost("One", "snippets/hello.ts"),
+      "snippets/hello.ts": "old",
+      "tomekit.config.ts": gatedReading,
+    });
+
+    await startWatch(project.root);
+    await sleep(300);
+
+    let open: (() => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- `Promise.withResolvers` needs lib ES2024, and the package targets ES2023.
+    globalThis.tomekitGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    globalThis.tomekitStarted = false;
+
+    await project.write({
+      "content/posts/hello.md": readingPost("Two", "snippets/hello.ts"),
+    });
+
+    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
+
+    await project.write({ "snippets/hello.ts": "new" });
+    await sleep(100);
+    await project.write({ "snippets/hello.ts": "new" });
+    await sleep(100);
+
+    open?.();
+
+    await expect
+      .poll(async () => await builtCode(project.root))
+      .toContain('"new"');
+  });
+
+  it("opens no watcher when it rebuilds after an edit or a delete, however many files transforms read", async () => {
+    const project = await setup({
+      "content/posts/a/index.md": readingPost("A", "content/posts/a/code.ts"),
+      "content/posts/a/code.ts": "",
+      "content/posts/b/index.md": readingPost("B", "content/posts/b/code.ts"),
+      "content/posts/b/code.ts": "",
+      "content/posts/c/index.md": readingPost("C", "snippets/c.ts"),
+      "snippets/c.ts": "",
+      "tomekit.config.ts": gatedReading,
+    });
+
+    await startWatch(project.root);
+    await sleep(300);
+    vi.mocked(watch).mockClear();
+
+    await project.write({
+      "content/posts/a/index.md": readingPost(
+        "Edited",
+        "content/posts/a/code.ts"
+      ),
+    });
+
+    await expect
+      .poll(async () => await builtCode(project.root))
+      .toContain('"Edited"');
+
+    await rm(path.join(project.root, "content/posts/b"), { recursive: true });
+
+    await expect
+      .poll(async () => await builtCode(project.root))
+      .not.toContain('"B"');
+
+    await sleep(100);
+
+    expect(watch).not.toHaveBeenCalled();
+  });
+
+  it("stops rebuilding when a transform fails and reads another folder on every run", async () => {
+    globalThis.tomekitTransforms = 0;
+
+    const project = await setup({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": readingAnother,
+    });
+
+    await startWatch(project.root);
+    await sleep(300);
+    await project.write({ "content/posts/hello.md": HELLO });
+    await sleep(1500);
+
+    const runs = globalThis.tomekitTransforms;
+
+    expect(runs).toBeGreaterThan(1);
+
+    await sleep(500);
+
+    expect(globalThis.tomekitTransforms).toBe(runs);
   });
 
   it("builds a content folder created after it started, with the config in a subfolder whose watcher cannot see it", async () => {

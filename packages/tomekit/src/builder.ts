@@ -103,7 +103,8 @@ interface BuilderOptions {
   dev: boolean;
   /** Whether to build without replaying the snapshot or reading cached transform results, while still writing both for the next build. */
   force?: boolean;
-  onWatch?: (targets: WatchTarget[]) => void;
+  /** `loading` while a build runs, when `targets` lacks the files transforms read. */
+  onWatch?: (targets: WatchTarget[], options: { loading: boolean }) => void;
   /** Whether this builder builds more than once, in dev, `vite build --watch` or `tomekit watch`, so caching entries in memory pays off without a cache on disk. One that doesn't replays the last build's snapshot when nothing changed. */
   rebuilds: boolean;
   root: string;
@@ -283,6 +284,12 @@ class ContentBuilder {
 
   /** `watchFiles`, each with the `!` patterns every collection watching it shares, so a watcher can skip what none of them loads. */
   get watchTargets(): WatchTarget[] {
+    return this.#targetsWith(
+      [...this.#readFiles.values()].flatMap((files) => [...files])
+    );
+  }
+
+  #targetsWith(readFiles: readonly string[]): WatchTarget[] {
     const { configPath } = this.#options;
     const targets = new Map<string, readonly string[]>();
 
@@ -311,22 +318,20 @@ class ContentBuilder {
       }
     }
 
-    for (const readFiles of this.#readFiles.values()) {
-      for (const file of readFiles) {
-        add(file, []);
-      }
+    for (const file of readFiles) {
+      add(file, []);
     }
 
     return [...targets].map(([target, ignore]) => ({ ignore, path: target }));
   }
 
   async load(): Promise<Build> {
-    this.#notifyWatch();
+    this.#notifyWatch({ loading: true });
 
     try {
       return await this.#currentBuild();
     } finally {
-      this.#notifyWatch();
+      this.#notifyWatch({ loading: false });
     }
   }
 
@@ -387,8 +392,10 @@ class ContentBuilder {
     return this.#build === build ? result : await this.#currentBuild();
   }
 
-  #notifyWatch() {
-    this.#options.onWatch?.(this.watchTargets);
+  #notifyWatch({ loading }: { loading: boolean }) {
+    // Until the build ends, the files read are the last build's, so one deleted since would open a watcher that soon closes.
+    const targets = loading ? this.#targetsWith([]) : this.watchTargets;
+    this.#options.onWatch?.(targets, { loading });
   }
 
   async #importConfig(): Promise<ImportedConfig> {
@@ -469,7 +476,7 @@ class ContentBuilder {
   #addDependency(file: string) {
     if (!this.#dependencies.includes(file)) {
       this.#dependencies = [...this.#dependencies, file];
-      this.#notifyWatch();
+      this.#notifyWatch({ loading: true });
     }
   }
 
@@ -538,7 +545,7 @@ class ContentBuilder {
 
     const { config, dependencies, key } = ready;
     this.#dependencies = dependencies;
-    this.#notifyWatch();
+    this.#notifyWatch({ loading: true });
     const issues = configIssues(config);
 
     if (issues.length > 0) {
@@ -567,7 +574,7 @@ class ContentBuilder {
             cache,
             dev,
             onWatch: () => {
-              this.#notifyWatch();
+              this.#notifyWatch({ loading: true });
             },
             profile,
             readFiles,
