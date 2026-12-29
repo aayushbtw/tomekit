@@ -3,9 +3,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { ContentBuilder } from "../src/builder";
 import { ConfigLoadError } from "../src/errors";
+import type { LoadContext } from "../src/index";
 import { isFunction, isObject } from "../src/kind";
 import { createProject, jpeg, png, SOURCE } from "./project";
 
@@ -423,6 +425,107 @@ describe(ContentBuilder, () => {
         path.join(project.root, "data"),
       ])
     );
+  });
+
+  it("reads glob characters in the root, a `directory()` folder and a `file()` path literally", async () => {
+    const app = "sites/{a,b} [old] (1)";
+
+    const { root } = await createProject({
+      [`${app}/content/[lang]/{a,b}/hello.md`]: HELLO,
+      [`${app}/data/(site) [en].yaml`]: "hello:\n  title: Hello\n",
+      [`${app}/tomekit.config.ts`]: `
+import { z } from "zod";
+import { defineConfig, directory, file } from ${JSON.stringify(SOURCE)};
+
+const schema = z.object({ title: z.string() });
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/[lang]/{a,b}", { files: ["**/*.md", "!drafts/**"] }),
+      schema,
+    },
+    site: { loader: file("data/(site) [en].yaml"), schema },
+  },
+});
+`,
+    });
+
+    const folder = path.join(root, app, "content/[lang]/{a,b}");
+    const dataFile = path.join(root, app, "data/(site) [en].yaml");
+
+    const builder = new ContentBuilder({
+      configPath: path.join(root, app, "tomekit.config.ts"),
+      dev: false,
+      rebuilds: true,
+      root: path.join(root, app),
+    });
+
+    const { errors } = await builder.load();
+
+    expect(errors).toStrictEqual([]);
+    expect(builder.watchFiles).toStrictEqual(
+      expect.arrayContaining([folder, dataFile])
+    );
+    expect({
+      dataFile: builder.changed(dataFile),
+      draft: builder.changed(path.join(folder, "drafts/new.md")),
+      post: builder.changed(path.join(folder, "guides/new.md")),
+    }).toStrictEqual({ dataFile: true, draft: false, post: true });
+  });
+
+  it("watches a folder with Windows paths", async () => {
+    onTestFinished(() => {
+      vi.doUnmock("node:path");
+      vi.doUnmock("vite");
+      vi.resetModules();
+    });
+    vi.resetModules();
+    // oxlint-disable-next-line unicorn/import-style -- names the module to mock, imports nothing.
+    vi.doMock(import("node:path"), () => ({
+      ...path.win32,
+      default: path.win32,
+    }));
+
+    const { directory } = await import("../src/directory");
+    const posts = directory("content/posts");
+    let loaded = false;
+
+    const loader = {
+      load: async (context: LoadContext) => {
+        await posts.load(context);
+        loaded = true;
+
+        // Never settles, so the build stops before it writes to `C:\proj`, which macOS and Linux would create in the current folder.
+        return await Promise.race<never>([]);
+      },
+    };
+
+    // oxlint-disable-next-line vitest/prefer-import-in-mock -- `import()` type-checks the stub, and `runnerImport` is generic, so none fits.
+    vi.doMock("vite", () => ({
+      runnerImport: () => ({
+        dependencies: [],
+        module: {
+          default: { collections: { posts: { loader, schema: z.object({}) } } },
+        },
+      }),
+    }));
+
+    const { ContentBuilder: WindowsBuilder } = await import("../src/builder");
+
+    const builder = new WindowsBuilder({
+      configPath: "C:\\proj\\tomekit.config.ts",
+      dev: true,
+      rebuilds: true,
+      root: "C:\\proj",
+    });
+
+    void builder.load();
+
+    await expect.poll(() => loaded).toBe(true);
+
+    expect(builder.watchFiles).toContain("C:\\proj\\content\\posts");
+    expect(builder.changed("C:\\proj\\content\\posts\\a.md")).toBe(true);
   });
 
   it("lets a watcher skip only what every collection watching a folder leaves out", async () => {
