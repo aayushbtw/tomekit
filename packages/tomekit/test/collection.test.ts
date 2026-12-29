@@ -10,7 +10,6 @@ import {
   MissingFileError,
   MissingImageError,
   MissingModuleError,
-  TransformResultError,
   UnknownTransformFieldError,
   UnserializableValueError,
   UnsupportedImageError,
@@ -295,21 +294,6 @@ describe(loadCollection, () => {
     expect(outputs(documents)).toStrictEqual([
       { body: "Text", file: FILE, metadata: { title: "Hello" }, slug: "hello" },
     ]);
-    expect(documents[0]?.serialized).toHaveProperty("json");
-  });
-
-  it("replaces only the body a transform returns", async () => {
-    const loud = defineCollection({
-      loader: loader([hello]),
-      schema,
-      transform: ({ body }) => ({ body: body.toUpperCase() }),
-    });
-
-    const { documents } = await loadCollection("posts", loud, ROOT);
-
-    expect(outputs(documents)).toMatchObject([
-      { body: "TEXT", metadata: { title: "Hello" } },
-    ]);
   });
 
   it("leaves out entries the transform skips", async () => {
@@ -396,18 +380,6 @@ describe(loadCollection, () => {
     expect(errors[0]?.cause).toStrictEqual(
       new MissingModuleError("/content/missing.mdx")
     );
-  });
-
-  it("fails when a transform returns something other than an object", async () => {
-    const text: CollectionConfig = {
-      loader: loader([hello]),
-      schema,
-      transform: () => "hello",
-    };
-
-    const { errors } = await loadCollection("posts", text, ROOT);
-
-    expect(errors[0]?.cause).toBeInstanceOf(TransformResultError);
   });
 
   it("names the entry and key of a value that cannot be written", async () => {

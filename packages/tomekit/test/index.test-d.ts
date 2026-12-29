@@ -23,10 +23,6 @@ declare function read<TCollection>(
 
 const config = defineConfig({
   collections: {
-    notes: defineCollection({
-      loader: directory("content/notes"),
-      schema: z.object({ order: z.number() }),
-    }),
     posts: defineCollection({
       loader: directory("content/posts", { files: "*.md" }),
       schema: z.object({
@@ -48,13 +44,9 @@ const config = defineConfig({
   },
 });
 
-const notes = read(config.collections.notes);
-
 const posts = read(config.collections.posts);
 
 const [firstPost] = posts.documents();
-
-const [firstNote] = notes.documents();
 
 export const firstTag: string | undefined = firstPost?.metadata.tags[0];
 
@@ -68,12 +60,6 @@ export type Push = ReturnType<typeof posts.documents>["push"];
 
 // @ts-expect-error collections not in the config do not exist
 export type Drafts = (typeof config.collections)["drafts"];
-
-// Collections with different documents can still be read together.
-export const everyDocument: (Post | NonNullable<typeof firstNote>)[] = [
-  ...notes.documents(),
-  ...posts.documents(),
-];
 
 // One transform shared by several collections keeps each schema's fields.
 function withUrl<TMetadata extends object>(

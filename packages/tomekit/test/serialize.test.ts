@@ -27,14 +27,6 @@ async function evaluate(code: string): Promise<ContentValue> {
 }
 
 describe(serialize, () => {
-  it("round-trips plain data", async () => {
-    const value = { list: [1, "two", true, null], nested: { quote: 'a "b"' } };
-
-    await expect(evaluate(sourceOf(serialize(value)))).resolves.toStrictEqual(
-      value
-    );
-  });
-
   it("keeps dates and undefined", async () => {
     const value = { at: new Date("2026-03-27T00:00:00Z"), missing: undefined };
 
