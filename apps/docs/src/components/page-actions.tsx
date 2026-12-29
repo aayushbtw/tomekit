@@ -55,6 +55,10 @@ const styles = stylex.create({
 async function pageMarkdown(path: string) {
   const response = await fetch(path);
 
+  if (!response.ok) {
+    throw new Error(`${path} answered ${response.status}`);
+  }
+
   return await response.text();
 }
 

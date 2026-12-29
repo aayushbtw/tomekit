@@ -136,6 +136,11 @@ function NavDrawer({ nav }: NavDrawerProps) {
   // The page the drawer was opened on: a link inside it navigates without closing it, so it stays open only there.
   const [openOn, setOpenOn] = useState<string | undefined>();
 
+  // Left set, browser Back to that page would reopen the drawer.
+  if (openOn !== undefined && openOn !== pathname) {
+    setOpenOn(undefined);
+  }
+
   return (
     <Drawer.Root
       onOpenChange={(open) => {

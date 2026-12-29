@@ -31,7 +31,10 @@ export default function Post() {
           <Meta content={post().metadata.description} name="description" />
           <h1>{post().metadata.title}</h1>
           <time datetime={post().metadata.publishedAt.toISOString()}>
-            {post().metadata.publishedAt.toDateString()}
+            {post().metadata.publishedAt.toLocaleDateString("en-US", {
+              dateStyle: "medium",
+              timeZone: "UTC",
+            })}
           </time>
           {/* Rendered by marked at build time from your own Markdown files. */}
           <div innerHTML={post().body} />

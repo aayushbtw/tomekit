@@ -18,8 +18,10 @@ content/posts/typo.md:2:1: author: no document in collection "authors" has the s
 
 An entry from a loader without a file is named by its collection and slug instead: `pages.get("about"): message`.
 
-- `vite build` fails, listing every broken file.
-- The dev server logs the errors, shows them in the error overlay at the first one's location, and keeps serving everything else. Broken documents are left out until you fix them.
+An error your schema throws, eg from `new URL()` in a Zod `transform`, is reported on its document too, without a line and column.
+
+- `vite build` fails, listing every broken file. `vite build --watch` keeps running and builds again when you fix one.
+- The dev server logs the errors, shows them in the error overlay at the first one's location, and keeps serving everything else. Broken documents are left out until you fix them. The page reloads once no errors are left.
 
 ## Warnings
 
@@ -32,11 +34,11 @@ posts: no files in "content/posts" match "**/*.md", but it has 12 other files, s
 
 ## Config errors
 
-A config that can't be used fails `vite build`. The dev server logs it and keeps running, but `tomekit/content` fails to load until you fix the config:
+A config that can't be used fails `vite build`. The dev server logs it and keeps running, but `tomekit/content` fails to load until you fix the config, which reloads the page:
 
 - `ConfigLoadError`: importing `tomekit.config.ts` threw, eg on a syntax error
 - `MissingDefaultExportError`: the file doesn't `export default defineConfig(...)`
-- `InvalidConfigError`: the config breaks a rule, eg a collection name that isn't a valid identifier, or a collection without a `loader`
+- `InvalidConfigError`: the config breaks a rule, eg a collection name that isn't a valid identifier, or a collection without a `loader` or a `schema`
 
 Without the `tomekit()` plugin, importing `collections` throws `MissingPluginError`, while importing a collection by name fails first, with the module "does not provide an export named" it. Add the plugin to `vite.config.ts` in both cases, or outside Vite run Node with `--import tomekit/register` (see [Register](/register)).
 

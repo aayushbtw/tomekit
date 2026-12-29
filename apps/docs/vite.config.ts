@@ -50,6 +50,8 @@ const config = defineConfig({
     tasks: {
       // The API reference pages are loaded from tomekit's build.
       build: { command: "vp build", dependsOn: ["tomekit#build"] },
+      // Not a package.json script: the root config caches those, and a cache hit skips the deploy.
+      deploy: { cache: false, command: "void deploy --platform cloudflare" },
       dev: {
         cache: false,
         command: "vp dev --port 3000",

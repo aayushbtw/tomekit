@@ -1,18 +1,16 @@
-import type { Config, Loader } from "./index";
-import { isFunction, isString } from "./kind";
+import type { Config, Loader, StandardSchema } from "./index";
+import { isFunction, isObject, isString } from "./kind";
 import { isPlainObject } from "./value";
 
 const COLLECTION_NAME = /^[A-Za-z][\dA-Za-z_]*$/u;
 
-/** Words a collection can't be named, since each collection is exported under its name: reserved words, and the `collections` export. */
-const TAKEN_NAMES = new Set([
+const RESERVED_WORDS = new Set([
   "arguments",
   "await",
   "break",
   "case",
   "catch",
   "class",
-  "collections",
   "const",
   "continue",
   "debugger",
@@ -57,21 +55,80 @@ const TAKEN_NAMES = new Set([
   "yield",
 ]);
 
+const GENERATED_MODULE_GLOBALS = new Set([
+  "Date",
+  "Infinity",
+  "JSON",
+  "Map",
+  "NaN",
+  "Object",
+  "RegExp",
+  "Set",
+  "URL",
+  "undefined",
+]);
+
+function takenBy(name: string): string | undefined {
+  if (name === "collections") {
+    return "the list of every collection uses";
+  }
+
+  if (RESERVED_WORDS.has(name)) {
+    return "JavaScript reserves";
+  }
+
+  return GENERATED_MODULE_GLOBALS.has(name)
+    ? `the generated module needs for JavaScript's own \`${name}\``
+    : undefined;
+}
+
 function nameIssue(name: string): string | undefined {
   if (!COLLECTION_NAME.test(name)) {
     return `collection ${JSON.stringify(name)} has an invalid name. Use letters, digits and "_", starting with a letter, eg "blogPosts".`;
   }
 
-  if (TAKEN_NAMES.has(name)) {
-    return `collection ${JSON.stringify(name)} can't be imported under that name${name === "collections" ? ", which the list of every collection uses" : ", which JavaScript reserves"}. Rename it, eg "${name}Items".`;
-  }
+  const taken = takenBy(name);
 
-  return undefined;
+  return taken === undefined
+    ? undefined
+    : `collection ${JSON.stringify(name)} can't be imported under that name, which ${taken}. Rename it, eg "${name}Items".`;
 }
 
-// A JavaScript config, or one written before loaders, can leave `loader` out.
 function isLoader(value: unknown): value is Loader {
-  return isPlainObject(value) && "load" in value && isFunction(value.load);
+  return isObject(value) && "load" in value && isFunction(value.load);
+}
+
+function isSchema(value: unknown): value is StandardSchema {
+  return isObject(value) && "~standard" in value;
+}
+
+function collectionIssues(
+  name: string,
+  collection: Config["collections"][string]
+): string[] {
+  const label = `collection ${JSON.stringify(name)}`;
+
+  if (!isObject(collection)) {
+    return [
+      `${label} must be an object with a \`loader\` and a \`schema\`, got ${String(collection)}.`,
+    ];
+  }
+
+  const issues: string[] = [];
+
+  if (!isLoader(collection.loader)) {
+    issues.push(
+      `${label} has no loader. Set one, eg \`loader: directory("content/${name}")\`.`
+    );
+  }
+
+  if (!isSchema(collection.schema)) {
+    issues.push(
+      `${label} needs a Standard Schema, eg \`schema: z.object({ title: z.string() })\`.`
+    );
+  }
+
+  return issues;
 }
 
 function isKeyPath(path: string): boolean {
@@ -177,11 +234,7 @@ function configIssues(config: Config): string[] {
   return [
     ...Object.entries(config.collections).flatMap(([name, collection]) => [
       ...[nameIssue(name)].filter((issue) => issue !== undefined),
-      ...(isLoader(collection.loader)
-        ? []
-        : [
-            `collection ${JSON.stringify(name)} has no loader. Set one, eg \`loader: directory("content/${name}")\`.`,
-          ]),
+      ...collectionIssues(name, collection),
     ]),
     ...referenceIssues(config),
     ...uniqueIssues(config),

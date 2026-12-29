@@ -66,10 +66,7 @@ function tomekit({
   let watcher: FileWatcher | undefined;
   // Each build is reported once, however many modules or environments await it.
   const reported = new WeakSet<Build>();
-  // The latest build's, for a browser that connects after it was reported.
-  let latestErrors: readonly ContentError[] = [];
-  // The latest build's module, so a change that leaves it the same reloads nothing, eg an edit to an MDX body.
-  let latestCode: string | undefined;
+  let latest: Build | undefined;
 
   function errorPayload(
     errors: readonly ContentError[]
@@ -128,8 +125,7 @@ function tomekit({
     }
 
     const build = await builder.load();
-    latestErrors = build.errors;
-    latestCode = build.code;
+    latest = build;
 
     if (!reported.has(build)) {
       reported.add(build);
@@ -144,20 +140,17 @@ function tomekit({
     return build;
   }
 
-  /** Builds now in dev, so types and errors don't wait for a page to load. Returns whether the build succeeded. */
-  async function rebuild(): Promise<boolean> {
+  /** Builds now in dev, so types and errors don't wait for a page to load. */
+  async function rebuild(): Promise<void> {
     try {
       await load();
-
-      return true;
     } catch (error) {
+      latest = undefined;
       const message = error instanceof Error ? error.message : String(error);
       logger?.error(`[tomekit] ${message}`, {
         error: error instanceof Error ? error : undefined,
         timestamp: true,
       });
-
-      return false;
     }
   }
 
@@ -169,7 +162,7 @@ function tomekit({
       return;
     }
 
-    const previous = latestCode;
+    const previous = latest;
 
     // Invalidated now, so any import from here on waits for the new build.
     const importers = Object.values(dev.environments).filter((environment) => {
@@ -184,10 +177,16 @@ function tomekit({
       return modules.length > 0;
     });
 
+    await rebuild();
+
+    // Vite's error overlay stays until a reload or a hot update.
+    const fixed =
+      (previous?.errors.length ?? 0) > 0 && latest?.errors.length === 0;
+
     // Reloads only once the build is done and only if it changed the module, so an
     // edit to a module body, eg MDX, is left to the bundler's HMR. A failed build
     // still reloads, so the page shows the error.
-    if ((await rebuild()) && latestCode === previous) {
+    if (latest !== undefined && latest.code === previous?.code && !fixed) {
       return;
     }
 
@@ -210,7 +209,20 @@ function tomekit({
     // Loads content up front, so types exist and errors show before anything
     // imports it. A build fails here; dev logs the error and keeps serving.
     async buildStart() {
-      await (server === undefined ? load() : rebuild());
+      if (server !== undefined) {
+        await rebuild();
+
+        return;
+      }
+
+      try {
+        await load();
+      } finally {
+        // For `vite build --watch`. The `load` hook never runs when the first build fails.
+        for (const file of builder?.watchFiles ?? []) {
+          this.addWatchFile(file);
+        }
+      }
     },
 
     // Called when the dev server closes, too.
@@ -270,7 +282,7 @@ function tomekit({
         await reload(dev, files);
       });
       dev.environments.client.hot.on("vite:client:connect", (_data, client) => {
-        const payload = errorPayload(latestErrors);
+        const payload = errorPayload(latest?.errors ?? []);
 
         if (payload !== undefined) {
           client.send(payload);
@@ -293,21 +305,10 @@ function tomekit({
         );
       }
 
-      try {
-        const build = await load();
+      const build = await load();
 
-        // No source map: generated data maps to nothing, and Vite would otherwise inline one as big as the module.
-        return { code: build.code, map: { mappings: "" } };
-      } finally {
-        // For `vite build --watch` only: in dev, Vite also resolves watch files as the
-        // module's imports, and a content folder can't be imported. The dev server
-        // watches through `configureServer`.
-        if (server === undefined) {
-          for (const file of builder?.watchFiles ?? []) {
-            this.addWatchFile(file);
-          }
-        }
-      }
+      // No source map: generated data maps to nothing, and Vite would otherwise inline one as big as the module.
+      return { code: build.code, map: { mappings: "" } };
     },
 
     name: "tomekit",

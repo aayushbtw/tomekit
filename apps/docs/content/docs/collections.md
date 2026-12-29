@@ -5,7 +5,7 @@ section: Guide
 order: 2
 ---
 
-A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`, so it must be a valid JavaScript name that isn't reserved, eg not `default`, and not `collections`.
+A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`, so it must be a valid JavaScript name that isn't reserved, eg not `default`, and not `collections`. It also can't be a global the generated module uses: `Date`, `Infinity`, `JSON`, `Map`, `NaN`, `Object`, `RegExp`, `Set`, `URL` or `undefined`.
 
 A document is one validated entry. Every document in every collection has the same four fields, and only their types differ:
 
@@ -119,7 +119,7 @@ site: {
 
 ### Your own loader
 
-A loader is an object with a `load` function that returns `entries`. Use it for content that isn't in files tomekit reads, eg an API or a CMS.
+A loader is an object with a `load` function that returns `entries`, or an instance of a class with a `load` method. Use it for content that isn't in files tomekit reads, eg an API or a CMS.
 
 ```ts title="tomekit.config.ts"
 export default defineConfig({
@@ -151,7 +151,7 @@ Each entry has a `slug`, and optionally `metadata`, `body` and `file`. `load` re
 - `dev`: whether the Vite dev server is running
 - `watch`: marks files whose changes rerun `load` in dev, `vite build --watch` and `tomekit watch`
 
-Return `issues` for entries that couldn't load and `warnings` for anything else worth saying. The other entries still load. A `load` that throws fails the whole collection.
+Return `issues` for entries that couldn't load and `warnings` for anything else worth saying. The other entries still load. Set an issue's `slug` to the entry's slug, so a [reference](#references) to that entry says it has errors, not that it doesn't exist. An entry that isn't an object, or whose `file` isn't one, eg `null` from an API, is an error on that entry. A `load` that throws fails the whole collection.
 
 ### Reloading in dev
 
@@ -188,6 +188,7 @@ posts: {
 
 - The schema's output becomes the document's `metadata`, with its types, so `date` above is a `Date` and `tags` is never missing.
 - It must produce an object. A file without frontmatter is validated as `{}`.
+- Frontmatter sits between two `---` lines, the first at the top of the file. Spaces and tabs after either `---` are ignored.
 - Frontmatter, and a YAML or JSON file `directory()` loads, must be keys and values. A list or a single value is an error.
 - An issue points at the key's line and column: `content/posts/hello.md:3:1: title:` and then the validator's message. A missing key points at its deepest parent that exists.
 - `directory()` and `file()` read `slug` before the schema runs. It stays in `metadata` only if the schema keeps it.

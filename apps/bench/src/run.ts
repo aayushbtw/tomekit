@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { median, ms } from "./breakdown.ts";
 import { fixture, SCENARIOS } from "./fixtures.ts";
 import type { Scenario } from "./fixtures.ts";
-import { isResult, TOOLS } from "./tools.ts";
+import { isResult, reviveTimeout, TOOLS } from "./tools.ts";
 import type { Mode, Result, Tool } from "./tools.ts";
 
 // oxlint-disable-next-line typescript/strict-void-return -- `promisify` types its callback as returning void; `execFile` also returns its child process.
@@ -37,7 +37,10 @@ async function sample(
     }
   );
 
-  const result: unknown = JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+  const result: unknown = JSON.parse(
+    stdout.trim().split("\n").at(-1) ?? "",
+    reviveTimeout
+  );
 
   if (!isResult(result)) {
     throw new TypeError(`${tool} ${mode} printed no result:\n${stdout}`);
