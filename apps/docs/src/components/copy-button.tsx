@@ -157,7 +157,7 @@ function CopyButton({ children, label, style, text }: CopyButtonProps) {
         : navigator.clipboard.writeText(value));
       setCopied(true);
     } catch {
-      // No clipboard, eg an insecure context: the text stays selectable.
+      // Nothing was copied, eg no clipboard in an insecure context, so the button never says it was.
     }
   }
 

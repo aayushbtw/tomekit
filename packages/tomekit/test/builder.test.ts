@@ -1,4 +1,11 @@
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import {
+  open as openFile,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -101,6 +108,26 @@ globalThis.tomekitStarted = true;
 await globalThis.tomekitGate;
 throw new Error("typo in config");
 `;
+
+function titling(title: string): string {
+  return `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+globalThis.tomekitStarted = true;
+await globalThis.tomekitGate;
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ title: z.string() }),
+      transform: () => ({ metadata: { title: ${JSON.stringify(title)} } }),
+    },
+  },
+});
+`;
+}
 
 const countedConfig = `globalThis.tomekitImports = (globalThis.tomekitImports ?? 0) + 1;\n${config}`;
 
@@ -278,6 +305,15 @@ function gate() {
   return () => {
     open?.();
   };
+}
+
+async function configStarted() {
+  await vi.waitFor(
+    () => {
+      expect(globalThis.tomekitStarted).toBe(true);
+    },
+    { timeout: 5000 }
+  );
 }
 
 const HELLO = "---\ntitle: Hello\n---\n";
@@ -781,6 +817,44 @@ export default defineConfig({
     expect(globalThis.tomekitImports).toBe(1);
   }, 15_000);
 
+  it("serves the new config when it is saved while the old one imports", async () => {
+    const release = gate();
+
+    const { builder, changed, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": titling("old"),
+    });
+
+    const loading = builder.load();
+    await configStarted();
+    await project.write({ "tomekit.config.ts": titling("new") });
+    changed("tomekit.config.ts");
+    release();
+
+    const { code } = await loading;
+
+    expect(code).toContain('"new"');
+  }, 15_000);
+
+  it("watches a file the config imports that was broken from the start", async () => {
+    const { builder, changed, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "suffix.ts": "export const suffix = ;",
+      "tomekit.config.ts": transforming,
+    });
+
+    await expect(builder.load()).rejects.toThrow(ConfigLoadError);
+    expect(builder.watchFiles).toContain(path.join(project.root, "suffix.ts"));
+
+    await project.write({ "suffix.ts": 'export const suffix = "!";' });
+
+    expect(changed("suffix.ts")).toBe(true);
+
+    const { code } = await builder.load();
+
+    expect(code).toContain('"Hello!"');
+  }, 15_000);
+
   it("writes a module to .tomekit that imports nothing and serves the same documents", async () => {
     const { builder, project } = await createBuilder({
       "content/posts/hello.md": HELLO,
@@ -902,6 +976,40 @@ export default defineConfig({
       ],
     });
   });
+
+  it("warns about an unmapped tsconfig when a change lands while the first build reads it", async () => {
+    const release = gate();
+
+    const { builder, changed, project } = await createBuilder({
+      "tomekit.config.ts": gated,
+    });
+
+    const tsconfig = path.join(project.root, "tsconfig.json");
+    const first = builder.load();
+
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
+    // Opening a named pipe to write waits for its reader, which then waits for the text.
+    execFileSync("mkfifo", [tsconfig]);
+    release();
+    const pipe = await openFile(tsconfig, "w");
+    await rm(tsconfig);
+    await writeFile(tsconfig, "{}");
+    changed("data/pages.json");
+    await pipe.writeFile("{}");
+    await pipe.close();
+
+    await expect(first).resolves.toMatchObject({
+      warnings: [
+        expect.stringContaining('tsconfig.json does not map "tomekit/content"'),
+      ],
+    });
+    expect(globalThis.tomekitLoads).toBe(2);
+
+    changed("data/pages.json");
+
+    await expect(builder.load()).resolves.toMatchObject({ warnings: [] });
+  }, 15_000);
 });
 
 function isImportModule(
@@ -1207,6 +1315,27 @@ describe("the cache in .tomekit", () => {
       expect(rebuilt.transforms).toBe(2);
     }
   );
+
+  it("keeps no result of a config that was saved while it imported", async () => {
+    const release = gate();
+
+    const { builder, project } = await createBuilder({
+      "content/posts/hello.md": HELLO,
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "tomekit.config.ts": titling("old"),
+    });
+
+    const loading = builder.load();
+    await configStarted();
+    // Not reported to the builder, as when the process ends before the watcher does.
+    await project.write({ "tomekit.config.ts": titling("new") });
+    release();
+    await loading;
+
+    const { code } = await buildInNewProcess(project.root);
+
+    expect(code).toContain('"new"');
+  }, 15_000);
 
   it("keeps dev results apart from build results", async () => {
     const { root } = await createCachedProject();
