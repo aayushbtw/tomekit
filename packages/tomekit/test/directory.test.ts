@@ -201,6 +201,50 @@ describe(directory, () => {
     ]);
   });
 
+  it("loads from a dot folder only when a pattern names it", async () => {
+    const root = await project({
+      "content/posts/.hid/.a.md": "",
+      "content/posts/.hid/b.md": "",
+      "content/posts/.hid/sub/.hid/c.md": "",
+      "content/posts/sub/.d.md": "",
+      "content/posts/sub/.e/.f.md": "",
+    });
+
+    async function loaded(files: string) {
+      const { entries } = await directory("content/posts", { files }).load({
+        collection: "posts",
+        dev: false,
+        root,
+        watch: () => {
+          // Nothing to watch in a one-off load.
+        },
+      });
+
+      return entries.map((entry) => entry.file?.path);
+    }
+
+    await expect(loaded("**/.*")).resolves.toStrictEqual([
+      "content/posts/sub/.d.md",
+    ]);
+    await expect(loaded("**/.hid/*.md")).resolves.toStrictEqual([
+      "content/posts/.hid/b.md",
+    ]);
+    await expect(loaded("{sub/x,.hid}/*.md")).resolves.toStrictEqual([
+      "content/posts/.hid/b.md",
+    ]);
+    await expect(loaded("{x/y,**/.hid/**}/.*")).resolves.toContain(
+      "content/posts/.hid/.a.md"
+    );
+    // Node's `matchesGlob` misses this one.
+    await expect(loaded("**/.hid/**/.*")).resolves.toStrictEqual([
+      "content/posts/.hid/.a.md",
+    ]);
+    // Its wildcard stands for a folder above the content folder.
+    await expect(loaded(`${root}/con*/posts/.hid/b.md`)).resolves.toStrictEqual(
+      ["content/posts/.hid/b.md"]
+    );
+  });
+
   it("reports a file it cannot read, and keeps the rest", async () => {
     const root = await project({
       "content/posts/locked.md": "---\ntitle: Locked\n---\n",

@@ -211,6 +211,61 @@ async function walk(
 /** A segment that starts with `.`, which `**` and `*` never match. */
 const DOT_SEGMENT = /(?:^|\/)\./u;
 
+const DOT_FOLDER = /(?:^|[\\/])\.(?!\.[\\/])[^\\/]*[\\/]/u;
+
+/** Braces, `\` and `..`, which segments can't split. */
+const UNSPLITTABLE = /[{\\]|\.\./u;
+
+function segmentsMatch(
+  names: readonly string[],
+  segments: readonly string[]
+): boolean {
+  const [name, ...below] = names;
+  const [segment, ...rest] = segments;
+
+  if (segment === undefined) {
+    return name === undefined;
+  }
+
+  if (segment === "**") {
+    return (
+      segmentsMatch(names, rest) ||
+      (name !== undefined &&
+        !name.startsWith(".") &&
+        segmentsMatch(below, segments))
+    );
+  }
+
+  return (
+    name !== undefined &&
+    path.matchesGlob(name, segment) &&
+    segmentsMatch(below, rest)
+  );
+}
+
+/** Whether `fs.glob` matched `file` only by taking `**` through a dot folder, eg `sub/.e/.d.md` for `**\/.*`. */
+function crossesDotFolder(
+  absolute: string,
+  file: string,
+  pattern: string
+): boolean {
+  if (!DOT_FOLDER.test(file) || UNSPLITTABLE.test(pattern)) {
+    return false;
+  }
+
+  const relative = path.relative(absolute, path.resolve(absolute, pattern));
+
+  const segments = relative.split(path.sep);
+
+  // An absolute pattern whose wildcard stands for a folder above this one, eg `/site/con*/.hid/*.md`.
+  if (segments[0] === "..") {
+    return false;
+  }
+
+  // Not `matchesGlob` on the whole path, which misses `.hid/.a.md` for `**/.hid/**/.*`.
+  return !segmentsMatch(file.split(path.sep), segments);
+}
+
 /**
  * `!` patterns are checked with `matchesGlob` on each match. A string
  * `exclude` also drops a folder it matches, so `!drafts` would drop
@@ -261,7 +316,10 @@ async function globbed(
       })) {
         const file = relative(match);
 
-        if (!exclude.some((excluded) => path.matchesGlob(file, excluded))) {
+        if (
+          !crossesDotFolder(absolute, file, pattern) &&
+          !exclude.some((excluded) => path.matchesGlob(file, excluded))
+        ) {
           matches.set(file, { file, match });
         }
       }
