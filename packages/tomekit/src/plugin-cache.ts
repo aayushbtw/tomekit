@@ -222,8 +222,6 @@ class PluginCache {
     result: TransformOutput
   ): Unstorable | undefined {
     if (result === undefined || result === null) {
-      this.delete(id);
-
       return undefined;
     }
 
@@ -234,8 +232,6 @@ class PluginCache {
       : storedOf(inputHash, code, result);
 
     if (!("inputHash" in stored)) {
-      this.delete(id);
-
       return stored;
     }
 
@@ -245,12 +241,6 @@ class PluginCache {
     this.#dirty = true;
 
     return undefined;
-  }
-
-  delete(id: string): void {
-    if (this.#results.delete(path.relative(this.#root, id))) {
-      this.#dirty = true;
-    }
   }
 
   /** Never rejects. */

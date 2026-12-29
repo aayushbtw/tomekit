@@ -247,6 +247,48 @@ describe("cached()", () => {
     );
   });
 
+  it("builds the same output as the plugin alone while a file's result switches between storable and not", async () => {
+    const project = await createApp({
+      "vite.config.ts": "export default {};\n",
+    });
+
+    const plugin: Plugin = {
+      name: "upper",
+      transform(code, id) {
+        if (!id.endsWith(".mdx")) {
+          return undefined;
+        }
+
+        if (code.startsWith("# watched")) {
+          this.addWatchFile(id);
+        }
+
+        return `export default ${JSON.stringify(code.toUpperCase())};\n`;
+      },
+    };
+
+    async function buildWith(text: string) {
+      await project.write({ "content/b.mdx": text });
+      const alone = await buildApp(project.root, { plugins: [plugin] });
+
+      const wrapped = await buildApp(project.root, {
+        plugins: [cached(plugin)],
+      });
+
+      return { alone: alone.code, wrapped: wrapped.code };
+    }
+
+    const stored = await buildWith("# b\n");
+    const unstorable = await buildWith("# watched\n");
+    const restored = await buildWith("# b\n");
+    const edited = await buildWith("# b, edited\n");
+
+    expect(stored.wrapped).toBe(stored.alone);
+    expect(unstorable.wrapped).toBe(unstorable.alone);
+    expect(restored.wrapped).toBe(restored.alone);
+    expect(edited.wrapped).toBe(edited.alone);
+  });
+
   it("compiles a virtual module every time, without a message", async () => {
     const { root } = await createApp({
       "src/main.js":

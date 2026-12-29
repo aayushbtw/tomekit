@@ -321,7 +321,6 @@ function cached(input: Plugin | { name: string }): Plugin {
           member === undefined ? cache.set(id, code, result) : { member };
 
         if (reason !== undefined) {
-          cache.delete(id);
           const { config, logger } = this.environment;
           warn(
             logger,
