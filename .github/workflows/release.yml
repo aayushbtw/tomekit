@@ -7,7 +7,6 @@ on:
 
 concurrency:
   group: release
-  cancel-in-progress: false
 
 permissions:
   # gh release create pushes the tag.
