@@ -584,6 +584,26 @@ const articles = defineCollection({
   }),
 });
 
+const named = defineCollection({
+  loader: directory("content/named"),
+  schema: z.object({ constructor: z.string(), id: z.string() }),
+});
+
+// Every object inherits a `constructor` and a `toString`, which must not count as options for the collection or field with that name.
+export const inheritedNames = defineConfig({
+  collections: { articles, constructor: named, toString: named },
+  references: { constructor: { id: "toString" } },
+  unique: { articles: ["permalink"] },
+});
+
+export const inheritedNameUnknownPath = defineConfig({
+  collections: { articles, toString: named },
+  unique: {
+    // @ts-expect-error a unique path names a field in the schema
+    toString: ["permalink"],
+  },
+});
+
 export const uniqueUnknownPath = defineConfig({
   collections: { articles },
   unique: {
