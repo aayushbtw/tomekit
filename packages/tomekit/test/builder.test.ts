@@ -1349,6 +1349,26 @@ describe("the cache in .tomekit", () => {
     expect(rebuiltInDev.transforms).toBe(0);
   });
 
+  it("reruns no transform in a new process after a build with a syntax error in a `file()`", async () => {
+    const authors = "- slug: ada\n  title: Ada\n- slug: alan\n  title: Alan\n";
+
+    const { root, write } = await createCachedProject({
+      "data/authors.yaml": authors,
+      "tomekit.config.ts": transforming
+        .replace('directory("content/posts")', 'file("data/authors.yaml")')
+        .replace("directory }", "file }"),
+    });
+
+    const cold = await buildInNewProcess(root);
+    await write({ "data/authors.yaml": `${authors}- slug: [\n` });
+    await buildInNewProcess(root);
+    await write({ "data/authors.yaml": authors });
+    const fixed = await buildInNewProcess(root);
+
+    expect(cold.transforms).toBe(2);
+    expect(fixed).toStrictEqual({ ...cold, transforms: 0 });
+  });
+
   it("builds as if there were no cache when its file is broken", async () => {
     const { root, write } = await createCachedProject();
     const cold = await buildInNewProcess(root);

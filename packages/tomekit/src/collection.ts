@@ -340,19 +340,22 @@ function malformed(
   return undefined;
 }
 
-/** Drops slugs the loader no longer returns. Returns whether the cache differs from `before`. */
+/** Drops slugs a load without issues no longer returns. Returns whether the cache differs from `before`. */
 function pruneCache(
   cache: EntryCache,
   before: EntryCache,
-  entries: readonly Entry[]
+  { entries, issues }: LoadResult
 ): boolean {
-  const present = new Set(
-    entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
-  );
+  // An issue can stand for entries that return once it is fixed, eg all of a `file()` with a syntax error.
+  if ((issues ?? []).length === 0) {
+    const present = new Set(
+      entries.flatMap((entry) => (isObject(entry) ? [entry.slug] : []))
+    );
 
-  for (const slug of cache.keys()) {
-    if (!present.has(slug)) {
-      cache.delete(slug);
+    for (const slug of cache.keys()) {
+      if (!present.has(slug)) {
+        cache.delete(slug);
+      }
     }
   }
 
@@ -836,8 +839,7 @@ async function loadCollection(
     })
   );
 
-  const cacheChanged =
-    cache !== undefined && pruneCache(cache, before, loaded.entries);
+  const cacheChanged = cache !== undefined && pruneCache(cache, before, loaded);
 
   const bySlug = new Map<string, BuiltDocument>();
   const documents: BuiltDocument[] = [];
