@@ -220,49 +220,47 @@ function assertValueAt(
 
   parents.add(boxed);
 
-  try {
-    if (boxed instanceof Map) {
-      let index = 0;
+  if (boxed instanceof Map) {
+    let index = 0;
 
-      for (const [key, entry] of boxed) {
-        path.push(index, 0);
-        assertValueAt(key, path, parents);
-        path[path.length - 1] = 1;
-        assertValueAt(entry, path, parents);
-        path.length -= 2;
-        index += 1;
-      }
-    } else if (boxed instanceof Set) {
-      let index = 0;
-
-      for (const entry of boxed) {
-        path.push(index);
-        assertValueAt(entry, path, parents);
-        path.pop();
-        index += 1;
-      }
-    } else if (Array.isArray(boxed)) {
-      // Indexed, not `forEach`: `forEach` skips a sparse array's holes, which are checked as `undefined`.
-      for (let index = 0; index < boxed.length; index += 1) {
-        path.push(index);
-        assertValueAt(boxed[index], path, parents);
-        path.pop();
-      }
-    } else {
-      // Its only key is a symbol, so without this it would pass as an empty object.
-      if (isFileModule(boxed)) {
-        throw new MisplacedModuleError(formatPath(path));
-      }
-
-      for (const [key, entry] of Object.entries(boxed)) {
-        path.push(key);
-        assertValueAt(entry, path, parents);
-        path.pop();
-      }
+    for (const [key, entry] of boxed) {
+      path.push(index, 0);
+      assertValueAt(key, path, parents);
+      path[path.length - 1] = 1;
+      assertValueAt(entry, path, parents);
+      path.length -= 2;
+      index += 1;
     }
-  } finally {
-    parents.delete(boxed);
+  } else if (boxed instanceof Set) {
+    let index = 0;
+
+    for (const entry of boxed) {
+      path.push(index);
+      assertValueAt(entry, path, parents);
+      path.pop();
+      index += 1;
+    }
+  } else if (Array.isArray(boxed)) {
+    // Indexed, not `forEach`: `forEach` skips a sparse array's holes, which are checked as `undefined`.
+    for (let index = 0; index < boxed.length; index += 1) {
+      path.push(index);
+      assertValueAt(boxed[index], path, parents);
+      path.pop();
+    }
+  } else {
+    // Its only key is a symbol, so without this it would pass as an empty object.
+    if (isFileModule(boxed)) {
+      throw new MisplacedModuleError(formatPath(path));
+    }
+
+    for (const [key, entry] of Object.entries(boxed)) {
+      path.push(key);
+      assertValueAt(entry, path, parents);
+      path.pop();
+    }
   }
+
+  parents.delete(boxed);
 }
 
 function keysOfString(value: ContentValue, text: string): string[] | undefined {

@@ -11,10 +11,8 @@ import { agentMarkdown } from "./src/lib/markdown";
 import { sections } from "./src/lib/sections";
 import { site } from "./src/lib/site";
 
-// A component with no `tagName` renders as one generic element for every name, so
-// the components map cannot tell `install` from anything else. Naming the tag is what
-// makes it addressable. A block's code becomes `text`, so a component can copy it
-// without rendering it.
+// Without `tagName`, every component renders as one generic element the components map can't tell apart.
+// `text` holds a block's code, so a component can copy it without rendering it.
 function transformComponent(node: ComponentNode): ComponentNode {
   const text = node.children
     .flatMap((child) => (child.type === "code" ? [child.value] : []))

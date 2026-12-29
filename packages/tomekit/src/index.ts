@@ -444,6 +444,10 @@ type KeyPath<
       }[keyof TMetadata & string]
     : never;
 
+// TypeScript finds the `toString` every object inherits when an option leaves out an optional key of that name, so the key accepts it too.
+type Inherited<TKey> = (typeof Object.prototype)[TKey &
+  keyof typeof Object.prototype];
+
 // With no paths, a mapped type is `{}`, which accepts any key; an index signature rejects each one with a message.
 type ReferencePaths<TMetadata, TName extends string> = [
   KeyPath<TMetadata, string>,
@@ -451,7 +455,9 @@ type ReferencePaths<TMetadata, TName extends string> = [
   ? Readonly<
       Record<string, "this collection has no string fields to reference">
     >
-  : { readonly [TPath in KeyPath<TMetadata, string>]?: TName };
+  : {
+      readonly [TPath in KeyPath<TMetadata, string>]?: Inherited<TPath> | TName;
+    };
 
 // A constraint rejects unknown keys only when no key is known, so each one is checked here too.
 type UnknownKeys<TOption, TSchemas> = Record<
@@ -640,10 +646,8 @@ type InferredCollections<
  * });
  * ```
  */
-// Two mapped types so schemas are inferred before each `transform` is
-// contextually typed; one mapped type loses the output types. `TSchemas` is
-// unconstrained and `schema` checked on its own, so a schema that does not
-// produce an object is reported on `schema` instead of breaking inference.
+// Separate mapped types, so schemas are inferred before each `transform` is contextually typed; one mapped type loses the output types.
+// `TSchemas` allows any output and `ObjectSchema` checks it, so a schema that does not produce an object is reported on `schema` instead of breaking inference.
 function defineConfig<
   TSchemas extends Record<string, StandardSchema>,
   // Unconstrained: a constraint here makes inference fall back to it and lose each transform's output type.
@@ -651,15 +655,14 @@ function defineConfig<
   TFiles extends { [TName in keyof TSchemas]: unknown },
   // Top level, not on each collection: checking paths and names there loses each transform's output type.
   const TReferences extends {
-    readonly [TName in keyof TSchemas]?: ReferencePaths<
-      InferOutput<TSchemas[TName]>,
-      keyof TSchemas & string
-    >;
+    readonly [TName in keyof TSchemas]?:
+      | Inherited<TName>
+      | ReferencePaths<InferOutput<TSchemas[TName]>, keyof TSchemas & string>;
   } = Record<never, never>,
   const TUnique extends {
-    readonly [TName in keyof TSchemas]?: UniquePaths<
-      InferOutput<TSchemas[TName]>
-    >;
+    readonly [TName in keyof TSchemas]?:
+      | Inherited<TName>
+      | UniquePaths<InferOutput<TSchemas[TName]>>;
   } = Record<never, never>,
 >(config: {
   collections: {

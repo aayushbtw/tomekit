@@ -87,7 +87,7 @@ describe(configIssues, () => {
     const { loader: _loader, ...withoutLoader } = collection;
 
     expect(
-      // @ts-expect-error a JavaScript config, or one from before loaders, can leave it out
+      // @ts-expect-error a JavaScript config can leave it out
       configIssues({ collections: { posts: withoutLoader } })
     ).toStrictEqual([
       'collection "posts" has no loader. Set one, eg `loader: directory("content/posts")`.',

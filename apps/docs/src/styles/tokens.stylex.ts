@@ -61,7 +61,6 @@ export const weights = stylex.defineConsts({
   bold: '"wght" 700',
   emphasis: '"wght" 550',
   medium: '"wght" 500',
-  regular: '"wght" 400',
   semibold: '"wght" 600',
 });
 
@@ -111,7 +110,6 @@ export const zIndices = stylex.defineConsts({
 });
 
 export const layout = stylex.defineConsts({
-  bodyWidth: "768px",
   columnGap: "48px",
   // Equals the header height: where sidebar, article and TOC start.
   contentTop: "64px",

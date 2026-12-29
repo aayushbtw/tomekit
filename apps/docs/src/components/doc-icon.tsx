@@ -171,7 +171,6 @@ function DocIcon({ slug }: DocIconProps) {
       fill="currentColor"
       viewBox="0 0 18 18"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <Glyph slug={slug} />
     </svg>
