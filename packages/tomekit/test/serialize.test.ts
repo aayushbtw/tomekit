@@ -75,9 +75,12 @@ describe(serialize, () => {
     ).resolves.toStrictEqual(trailing);
   });
 
-  it("keeps a __proto__ key as a key", async () => {
-    // The Date keeps it off the `JSON.parse` path, which needs no guard.
-    const value = { ["__proto__"]: { polluted: true }, at: new Date(0) };
+  it.each([
+    ["JSON", {}],
+    // A Date keeps the value off the `JSON.parse` path.
+    ["a literal", { at: new Date(0) }],
+  ])("keeps a __proto__ key as a key in %s", async (_path, rest) => {
+    const value = { ["__proto__"]: { polluted: true }, ...rest };
 
     await expect(evaluate(sourceOf(serialize(value)))).resolves.toStrictEqual(
       value
