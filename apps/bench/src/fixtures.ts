@@ -69,19 +69,17 @@ async function fixture(size: number, scenario: Scenario): Promise<string> {
   await mkdir(posts, { recursive: true });
   const existing = await readdir(posts);
 
-  if (existing.length !== size) {
-    await Promise.all(
-      Array.from({ length: size }, async (_, index) => {
-        await writeFile(
-          path.join(
-            posts,
-            `post-${String(index).padStart(5, "0")}.${extension}`
-          ),
-          post(index)
-        );
-      })
-    );
-  }
+  // `measure.ts` edits the first post, and an interrupted run leaves its edit there.
+  const outdated = existing.length === size ? Math.min(size, 1) : size;
+
+  await Promise.all(
+    Array.from({ length: outdated }, async (_, index) => {
+      await writeFile(
+        path.join(posts, `post-${String(index).padStart(5, "0")}.${extension}`),
+        post(index)
+      );
+    })
+  );
 
   await cp(path.join(BENCH, "template", "entries"), root, { recursive: true });
   await cp(path.join(BENCH, "template", scenario), root, { recursive: true });

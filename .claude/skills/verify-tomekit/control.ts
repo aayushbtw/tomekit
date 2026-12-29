@@ -131,11 +131,13 @@ function doctor(): void {
   });
 
   const vp = spawnSync("vp", ["--version"], { encoding: "utf-8" });
-  const [vpVersion = ""] = vp.stdout.split("\n");
 
   checks.push({
     check: "vp on PATH",
-    detail: vp.status === 0 ? vpVersion : "not found. Install Vite+",
+    detail:
+      vp.status === 0
+        ? (vp.stdout.split("\n")[0] ?? "")
+        : "not found. Install Vite+",
     ok: vp.status === 0,
   });
 
@@ -197,6 +199,10 @@ function scratch([example = ""]: string[]): void {
     cwd: dir,
     encoding: "utf-8",
   });
+
+  if (install.error) {
+    fail(`"vp add" failed to run in ${dir}: ${install.error.message}`);
+  }
 
   if (install.status !== 0) {
     fail(`vp add failed in ${dir}:\n${install.stdout}\n${install.stderr}`);
