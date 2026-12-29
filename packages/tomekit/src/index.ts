@@ -201,7 +201,11 @@ interface LoadResult<
  * ```
  */
 interface Loader<TFile extends FileInfo | undefined = FileInfo | undefined> {
-  /** Runs on every build, and in dev again when the config or a file it watches changes. Throwing fails the whole collection. */
+  /**
+   * Runs on every build. In dev, `vite build --watch` and `tomekit watch`, it
+   * runs again when the config or a file it watches changes. Throwing fails
+   * the whole collection.
+   */
   load: (
     context: LoadContext
   ) => LoadResult<TFile> | PromiseLike<LoadResult<TFile>>;

@@ -42,11 +42,11 @@ The unindented rows are stages. They run one after another, so they add up to th
 
 The indented rows split `collections`. Entries are built in parallel, so each row is the time spent in that step, added up over every entry:
 
-- `parse`: reading frontmatter and YAML or JSON files with `directory()`. In dev, only files that changed are parsed; the rest count as reused.
+- `parse`: reading frontmatter and YAML or JSON files with `directory()`. In dev, `vite build --watch` and `tomekit watch`, only files that changed are parsed; the rest count as reused.
 - `validate`: your schema.
 - `transform`: your `transform`. Entries that didn't change are reused from the [cache](/transform#caching) without calling it.
 - `serialize`: checking and serializing documents for the module.
-- `hash`: telling changed entries apart, for collections with a `transform` and in dev.
+- `hash`: telling changed entries apart, for collections with a `transform`, and for every collection in dev, `vite build --watch` and `tomekit watch`.
 - `other`: what is left, mostly waiting on files and your loaders. A step that awaits something counts only up to its first `await`, so the rest of an async `transform` lands here too.
 
 With the Vite plugin, the rest of `vite build` is Vite's own work, eg bundling your app.
