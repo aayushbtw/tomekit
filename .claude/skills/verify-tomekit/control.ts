@@ -40,13 +40,6 @@ type Report = Readonly<Record<string, Json>>;
 
 type Check = Readonly<{ check: string; detail: string; ok: boolean }>;
 
-interface Args {
-  label: string | undefined;
-  positional: string[];
-  tail: string[];
-  timeout: string | undefined;
-}
-
 function listExamples(): string[] {
   return fs
     .readdirSync(path.join(REPO, "examples"))
@@ -211,7 +204,7 @@ function scratch([example = ""]: string[]): void {
   out({ dir, example, tomekit });
 }
 
-function splitArgs(args: string[]): Args {
+function splitArgs(args: string[]) {
   const dash = args.indexOf("--");
   const head = dash === -1 ? args : args.slice(0, dash);
   const tail = dash === -1 ? [] : args.slice(dash + 1);

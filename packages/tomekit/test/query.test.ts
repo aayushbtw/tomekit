@@ -34,15 +34,16 @@ describe(createCollection, () => {
 
 describe(createCollections, () => {
   const collections = createCollections({
+    posts: createCollection([{ slug: "hello", title: "Hello" }]),
+    // After `posts`, so sorted names would fail the order test.
     notes: createCollection([
       { slug: "a", title: "A" },
       { slug: "b", title: "B" },
     ]),
-    posts: createCollection([{ slug: "hello", title: "Hello" }]),
   });
 
   it("lists collection names in config order", () => {
-    expect(collections.names()).toStrictEqual(["notes", "posts"]);
+    expect(collections.names()).toStrictEqual(["posts", "notes"]);
   });
 
   it("finds and checks a collection by name, and nothing for other strings", () => {

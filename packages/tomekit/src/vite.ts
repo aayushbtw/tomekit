@@ -101,8 +101,8 @@ function tomekit({
       logger?.warn(`[tomekit] ${warning}`);
     }
 
-    if (build.typesWritten !== undefined) {
-      logger?.info(`[tomekit] wrote types to ${build.typesWritten}`);
+    if (build.typesWritten) {
+      logger?.info(`[tomekit] wrote types to ${OUTPUT}`);
     }
 
     if (build.profile !== undefined) {
@@ -206,8 +206,7 @@ function tomekit({
   return {
     api,
 
-    // Loads content up front, so types exist and errors show before anything
-    // imports it. A build fails here; dev logs the error and keeps serving.
+    // Loads content up front, so types exist and errors show before anything imports it.
     async buildStart() {
       if (server !== undefined) {
         await rebuild();

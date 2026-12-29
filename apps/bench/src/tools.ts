@@ -22,7 +22,6 @@ interface Timed {
 
 /** One build's profile: the `detail` of a `tomekit` performance measure, recorded when `TOMEKIT_PROFILE` is set. */
 interface BuildProfile {
-  documents: number;
   ms: number;
   phases: Timed[];
   stages: Timed[];

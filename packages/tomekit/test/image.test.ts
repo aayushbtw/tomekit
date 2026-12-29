@@ -95,6 +95,16 @@ function svg(attributes: string): Uint8Array {
   );
 }
 
+/** The start of a file: enough for its size to be read. */
+function start(signature: string, fields: number[]): Uint8Array {
+  return Uint8Array.from([...new TextEncoder().encode(signature), ...fields]);
+}
+
+const GIF_FIELDS = [32, 0, 16, 0];
+
+// The chunk's length, its flags, then one less than the width and the height.
+const WEBP_FIELDS = [10, 0, 0, 0, 0, 0, 0, 0, 31, 0, 0, 15, 0, 0];
+
 function size(bytes: Uint8Array, file: string) {
   const { format, height, src, width } = imageOf(bytes, `./${file}`, file);
 
@@ -108,11 +118,15 @@ describe(imageOf, () => {
       size(jpeg(800, 600), "content/cover.JPEG"),
       size(svg('viewBox="0 0 40 20"'), "content/logo.svg"),
       size(heif("avif", 64, 32), "content/hero.avif"),
+      size(start("GIF89a", GIF_FIELDS), "content/loop.gif"),
+      size(start("RIFF\0\0\0\0WEBPVP8X", WEBP_FIELDS), "content/photo.webp"),
     ]).toStrictEqual([
       { format: "png", height: 630, src: "content/cover.png", width: 1200 },
       { format: "jpg", height: 600, src: "content/cover.JPEG", width: 800 },
       { format: "svg", height: 20, src: "content/logo.svg", width: 40 },
       { format: "avif", height: 32, src: "content/hero.avif", width: 64 },
+      { format: "gif", height: 16, src: "content/loop.gif", width: 32 },
+      { format: "webp", height: 16, src: "content/photo.webp", width: 32 },
     ]);
   });
 

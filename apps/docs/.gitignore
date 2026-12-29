@@ -1,7 +1,3 @@
-node_modules
-.DS_Store
-dist
-dist-ssr
 *.local
 .env
 .nitro
@@ -11,9 +7,6 @@ routeTree.gen.ts
 .cloudflare
 .wrangler
 .output
-.vinxi
-__unconfig*
-todos.json
 .void
 .void-wrangler.jsonc
 .env.*

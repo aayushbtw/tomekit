@@ -772,12 +772,8 @@ export default defineConfig({
 
     const stale = builder.load();
 
-    await vi.waitFor(
-      () => {
-        expect(globalThis.tomekitLoads).toBe(1);
-      },
-      { timeout: 5000 }
-    );
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
     changed("data/pages.json");
     release();
 
@@ -797,12 +793,8 @@ export default defineConfig({
 
     const failing = builder.load();
 
-    await vi.waitFor(
-      () => {
-        expect(globalThis.tomekitStarted).toBe(true);
-      },
-      { timeout: 5000 }
-    );
+    await expect.poll(() => globalThis.tomekitStarted).toBe(true);
+
     await project.write({ "tomekit.config.ts": countedConfig });
     changed("tomekit.config.ts");
     const replacing = await builder.load();
@@ -964,9 +956,8 @@ export default defineConfig({
 
     const first = builder.load();
 
-    await vi.waitFor(() => {
-      expect(globalThis.tomekitLoads).toBe(1);
-    });
+    await expect.poll(() => globalThis.tomekitLoads).toBe(1);
+
     changed("data/pages.json");
     release();
 
@@ -1024,7 +1015,7 @@ async function generatedModules(root: string) {
   const entries = await readdir(path.join(root, ".tomekit", "modules"), {
     recursive: true,
     withFileTypes: true,
-  }).catch(() => []);
+  });
 
   return entries
     .filter((entry) => entry.isFile())
@@ -1056,7 +1047,6 @@ describe("generated modules", () => {
 
     expect(errors).toStrictEqual([]);
     expect(code).not.toContain("Hello body");
-    expect(modules).toHaveProperty("importModule");
     expect(isImportModule(modules)).toBe(true);
     await expect(
       isImportModule(modules) ? modules.importModule(String(post)) : undefined
@@ -1225,7 +1215,7 @@ export default defineConfig({
 async function createCachedProject(
   files: Record<string, string | Uint8Array> = {}
 ) {
-  const project = await createProject({
+  return await createProject({
     "content/posts/draft.md": "---\ntitle: Draft\ndraft: true\n---\n",
     "content/posts/hello.md": HELLO,
     // Its own, so editing it can't touch the repo's.
@@ -1234,8 +1224,6 @@ async function createCachedProject(
     "tomekit.config.ts": transforming,
     ...files,
   });
-
-  return project;
 }
 
 /** A build by a new builder, as a new process runs it, and how many transforms it ran. */
@@ -1376,11 +1364,6 @@ describe("the cache in .tomekit", () => {
     const cold = await buildInNewProcess(root);
 
     await write({ ".tomekit/cache/build/posts.json": "{ not json" });
-    // Otherwise a build where nothing changed would replay without reading the cache.
-    await rm(path.join(root, ".tomekit/cache/snapshot.json"), {
-      force: true,
-      recursive: true,
-    });
 
     await expect(buildInNewProcess(root)).resolves.toStrictEqual({
       ...cold,

@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { cpus } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -90,7 +89,7 @@ const scenarios = SCENARIOS.filter(
 
 const sha = await commit();
 
-const file = path.join(RESULTS, machine(cpus()), `${sha}-${size}.json`);
+const file = path.join(RESULTS, machine(), `${sha}-${size}.json`);
 
 // Two runs on uncommitted code can measure different code, so a later one replaces the file.
 const saved =

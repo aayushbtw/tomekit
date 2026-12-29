@@ -29,7 +29,6 @@ import {
   imagesOf,
   OUTPUT,
   writeChanged,
-  writeModule,
   writeModules,
   writeTypes,
 } from "./generate";
@@ -70,8 +69,8 @@ interface Build {
   images: readonly string[];
   /** Where this build's time went, when `TOMEKIT_PROFILE` is set. */
   profile: Profile | undefined;
-  /** Relative to the root, when this build rewrote them. */
-  typesWritten: string | undefined;
+  /** Whether this build rewrote the types. */
+  typesWritten: boolean;
   warnings: string[];
 }
 
@@ -635,13 +634,9 @@ class ContentBuilder {
       ),
     ];
 
-    const sourceModules = [
-      ...new Set(
-        kept.flatMap(({ module, moduleText }) =>
-          module === undefined || moduleText !== undefined ? [] : [module]
-        )
-      ),
-    ];
+    const sourceModules = kept.flatMap(({ module, moduleText }) =>
+      module === undefined || moduleText !== undefined ? [] : [module]
+    );
 
     // Started here, so its folders are listed while the module is generated and written.
     const inputs = this.#snapshotInputs(snapshot, config, {
@@ -672,7 +667,7 @@ class ContentBuilder {
     ].toSorted();
 
     profile?.lap("generate");
-    let typesWritten: string | undefined;
+    let typesWritten = false;
     let generatedModules: string[] = [];
 
     // A build a change made stale leaves the files to the build after it.
@@ -686,21 +681,15 @@ class ContentBuilder {
         slugs: documents.map((document) => document.slug),
       }));
 
-      let types: boolean;
-
-      [types, generatedModules] = await Promise.all([
+      [typesWritten, generatedModules] = await Promise.all([
         writeTypes(directory, configPath, slugs),
         this.#writeGeneratedModules(kept),
-        writeModule(directory, code),
+        writeChanged(path.join(directory, "content.js"), code),
         writeModules(directory, modules),
         ...loaded.map(async (collection) => {
           await this.#saveCache(collection);
         }),
       ]);
-
-      if (types) {
-        typesWritten = OUTPUT;
-      }
     }
 
     const tsconfigWarning = current
@@ -711,14 +700,9 @@ class ContentBuilder {
       warnings.push(tsconfigWarning);
     }
 
-    const documents = collections.reduce(
-      (sum, collection) => sum + collection.documents.length,
-      0
-    );
-
     if (snapshot !== undefined && current) {
       await this.#saveSnapshot(snapshot, {
-        documents,
+        documents: kept.length,
         generatedModules,
         images,
         inputs,
@@ -727,7 +711,7 @@ class ContentBuilder {
     }
 
     profile?.lap("write");
-    profile?.end(documents);
+    profile?.end(kept.length);
 
     return { code, errors, images, profile, typesWritten, warnings };
   }
@@ -755,7 +739,7 @@ class ContentBuilder {
         errors: [],
         images: snapshot.images,
         profile: undefined,
-        typesWritten: undefined,
+        typesWritten: false,
         warnings: snapshot.warnings,
       },
       documents: snapshot.documents,
@@ -799,7 +783,6 @@ class ContentBuilder {
       return undefined;
     }
 
-    // Only a cache: a snapshot that isn't saved means the next build runs in full.
     try {
       return await snapshotInputs({
         documentFiles,
@@ -970,7 +953,6 @@ class ContentBuilder {
     return [...kept];
   }
 
-  /** A warning when the root tsconfig does not map `tomekit/content` to the generated types. */
   async #firstTsconfigWarning(version: number): Promise<string | undefined> {
     if (this.#checkedTsconfig) {
       return undefined;

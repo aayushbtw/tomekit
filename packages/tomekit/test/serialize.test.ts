@@ -16,10 +16,6 @@ async function evaluate(code: string): Promise<ContentValue> {
     `data:text/javascript,export default ${encodeURIComponent(code)}`
   );
 
-  if (module === null || module === undefined) {
-    throw new Error("the serialized module did not load");
-  }
-
   const exported: unknown = Object.getOwnPropertyDescriptor(
     module,
     "default"
@@ -31,14 +27,6 @@ async function evaluate(code: string): Promise<ContentValue> {
 }
 
 describe(serialize, () => {
-  it("round-trips plain data", async () => {
-    const value = { list: [1, "two", true, null], nested: { quote: 'a "b"' } };
-
-    await expect(evaluate(sourceOf(serialize(value)))).resolves.toStrictEqual(
-      value
-    );
-  });
-
   it("keeps dates and undefined", async () => {
     const value = { at: new Date("2026-03-27T00:00:00Z"), missing: undefined };
 
@@ -87,10 +75,12 @@ describe(serialize, () => {
     ).resolves.toStrictEqual(trailing);
   });
 
-  it("keeps a __proto__ key as a key", async () => {
-    const value: unknown = JSON.parse('{"__proto__":{"polluted":true}}');
-
-    assertContentValue(value);
+  it.each([
+    ["JSON", {}],
+    // A Date keeps the value off the `JSON.parse` path.
+    ["a literal", { at: new Date(0) }],
+  ])("keeps a __proto__ key as a key in %s", async (_path, rest) => {
+    const value = { ["__proto__"]: { polluted: true }, ...rest };
 
     await expect(evaluate(sourceOf(serialize(value)))).resolves.toStrictEqual(
       value

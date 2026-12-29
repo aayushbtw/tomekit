@@ -9,12 +9,6 @@ type ValidateResult =
   | { issues?: undefined; source: Source<object> }
   | { issues: Issue[] };
 
-function isKeyedSegment(
-  segment: PropertyKey | { readonly key: PropertyKey }
-): segment is { readonly key: PropertyKey } {
-  return isObject(segment);
-}
-
 /** Runs the schema on an entry's metadata and builds its source. Issues point at `locate`, when the entry has one. */
 async function validate(
   entry: Entry,
@@ -28,7 +22,7 @@ async function validate(
     return {
       issues: result.issues.map((issue) => {
         const keys = (issue.path ?? []).map((segment) =>
-          String(isKeyedSegment(segment) ? segment.key : segment)
+          String(isObject(segment) ? segment.key : segment)
         );
 
         const key = keys.join(".");

@@ -104,7 +104,6 @@ function CopyIcon() {
       strokeWidth="2"
       viewBox="0 0 20 20"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <path d="m13,7h2c1.105,0,2,.895,2,2v6c0,1.105-.895,2-2,2h-6c-1.105,0-2-.895-2-2v-2" />
       <rect height="10" rx="2" ry="2" width="10" x="3" y="3" />
@@ -123,7 +122,6 @@ function CheckIcon() {
       strokeWidth="2"
       viewBox="0 0 20 20"
       {...stylex.props(styles.icon)}
-      xmlns="http://www.w3.org/2000/svg"
     >
       <polyline points="4 11 8 15 16 5" />
     </svg>
@@ -157,7 +155,7 @@ function CopyButton({ children, label, style, text }: CopyButtonProps) {
         : navigator.clipboard.writeText(value));
       setCopied(true);
     } catch {
-      // Nothing was copied, eg no clipboard in an insecure context, so the button never says it was.
+      // No clipboard (eg an insecure context) or the text failed to load: the missing check icon is the only sign.
     }
   }
 
