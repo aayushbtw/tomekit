@@ -149,7 +149,6 @@ interface LoadedCollection {
 export {
   assertTransformResult,
   buildDocument,
-  type BuildResult,
   type LoadedCollection,
   type LoadedDocument,
   moduleKey,

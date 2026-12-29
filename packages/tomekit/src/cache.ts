@@ -19,9 +19,6 @@ import {
 } from "./value";
 import type { ContentFields, ContentValue } from "./value";
 
-/** Changed whenever a cache file's shape or meaning changes, so older files are dropped. */
-const FORMAT = "2";
-
 /** Checked from the root up. `runnerImport` lists no file under `node_modules`, so a package upgrade shows only here. */
 const LOCKFILES = [
   "bun.lock",
@@ -69,10 +66,6 @@ interface CacheFile {
   key: string;
 }
 
-function isTime(value: Encoded | undefined): value is number {
-  return isNumber(value) && Number.isFinite(value);
-}
-
 function isEncodedList(value: Encoded): value is EncodedList {
   return Array.isArray(value);
 }
@@ -106,7 +99,7 @@ function isTagged(list: EncodedList): boolean {
     }
 
     case "d": {
-      return items.length === 1 && (first === null || isTime(first));
+      return items.length === 1 && (first === null || isNumber(first));
     }
 
     case "h":
@@ -323,7 +316,7 @@ function decode(value: Encoded): ContentValue {
     }
 
     case "d": {
-      return new Date(isTime(first) ? first : Number.NaN);
+      return new Date(isNumber(first) ? first : Number.NaN);
     }
 
     case "i": {
@@ -512,9 +505,7 @@ async function codeKey(root: string): Promise<string | undefined> {
   try {
     const [lockfiles, code] = await Promise.all([lockfilesOf(root), ownCode()]);
 
-    return lockfiles.length === 0
-      ? undefined
-      : hashOf([FORMAT, ...lockfiles, ...code]);
+    return lockfiles.length === 0 ? undefined : hashOf([...lockfiles, ...code]);
   } catch {
     return undefined;
   }

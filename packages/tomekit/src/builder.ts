@@ -631,13 +631,9 @@ class ContentBuilder {
       ),
     ];
 
-    const sourceModules = [
-      ...new Set(
-        kept.flatMap(({ module, moduleText }) =>
-          module === undefined || moduleText !== undefined ? [] : [module]
-        )
-      ),
-    ];
+    const sourceModules = kept.flatMap(({ module, moduleText }) =>
+      module === undefined || moduleText !== undefined ? [] : [module]
+    );
 
     // Started here, so its folders are listed while the module is generated and written.
     const inputs = this.#snapshotInputs(snapshot, config, {

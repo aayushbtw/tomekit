@@ -174,4 +174,4 @@ type Command =
   /** `undefined` when no command was given, so only the usage is shown. */
   | { issue: string | undefined };
 
-export { type CliLogger, type CliOptions, run };
+export { type CliLogger, run };

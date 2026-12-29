@@ -247,10 +247,8 @@ async function writeModules(
 
 export {
   contentModule,
-  type GeneratedCollection,
   GENERATED_MODULES,
   imagesOf,
-  type ModuleCollection,
   modulesModule,
   OUTPUT,
   replaceFile,

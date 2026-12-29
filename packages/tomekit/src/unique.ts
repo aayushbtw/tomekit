@@ -108,4 +108,4 @@ function checkUnique(
   return { errors, leftOut };
 }
 
-export { checkUnique, type Unique, type UniqueResult };
+export { checkUnique, type Unique };
