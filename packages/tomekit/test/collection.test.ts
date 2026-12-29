@@ -1,11 +1,11 @@
-import { truncate } from "node:fs/promises";
+import { truncate, utimes } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadCollection } from "../src/collection";
-import type { EntryCache } from "../src/collection";
+import type { EntryCache, FileHashes } from "../src/collection";
 import { directory } from "../src/directory";
 import {
   MissingFileError,
@@ -56,6 +56,15 @@ function outputs(documents: { output: unknown }[]) {
 
 function messages(errors: readonly Error[]) {
   return errors.map((error) => error.message);
+}
+
+/** A JPEG longer than `image()` reads, whose last byte is `last`. */
+function longJpeg(last: number) {
+  return Uint8Array.from([
+    ...jpeg(40, 20),
+    ...Array.from({ length: 200_000 }, () => 0),
+    last,
+  ]);
 }
 
 describe(loadCollection, () => {
@@ -669,6 +678,119 @@ describe(loadCollection, () => {
       { body: [{ body: "none" }], runs: 1 },
       { body: [{ body: "a" }], runs: 2 },
       { body: [{ body: "bb" }], runs: 3 },
+    ]);
+  });
+
+  it("reuses a result while the files it read hold the same bytes, whatever their times", async () => {
+    const { root, write } = await createProject({ "shared.ts": "a" });
+    const cache: EntryCache = new Map();
+    let runs = 0;
+
+    const sharing = defineCollection({
+      loader: loader([{ slug: "one" }, { slug: "two" }]),
+      schema: z.object({}),
+      transform: async (_source, { readFile }) => {
+        runs += 1;
+
+        return { body: await readFile("shared.ts", "utf-8") };
+      },
+    });
+
+    async function build() {
+      const hashes: FileHashes = new Map();
+
+      const { cacheChanged, documents } = await loadCollection(
+        "posts",
+        sharing,
+        root,
+        { cache, hashes }
+      );
+
+      return {
+        bodies: documents.map(({ output }) => output),
+        cacheChanged,
+        hashed: hashes.size,
+        runs,
+      };
+    }
+
+    await build();
+    await utimes(path.join(root, "shared.ts"), 1, 1);
+    const touched = await build();
+    const unchanged = await build();
+    await write({ "shared.ts": "b" });
+    const edited = await build();
+
+    expect([touched, unchanged, edited]).toMatchObject([
+      { bodies: [{ body: "a" }, { body: "a" }], hashed: 1, runs: 2 },
+      { cacheChanged: false, hashed: 0, runs: 2 },
+      { bodies: [{ body: "b" }, { body: "b" }], runs: 4 },
+    ]);
+    // Saved with the new times, so the build after it hashes nothing.
+    expect(touched.cacheChanged).toBe(true);
+  });
+
+  it("reruns a transform that read two versions of a file, also once the first is back", async () => {
+    const { root, write } = await createProject({ "snippet.ts": "a" });
+    const cache: EntryCache = new Map();
+    let next: string | undefined = "b";
+
+    const changing = defineCollection({
+      loader: loader([hello]),
+      schema,
+      transform: async (_source, { readFile }) => {
+        const first = await readFile("snippet.ts", "utf-8");
+
+        if (next !== undefined) {
+          await write({ "snippet.ts": next });
+          next = undefined;
+        }
+
+        return { body: first + (await readFile("snippet.ts", "utf-8")) };
+      },
+    });
+
+    const mixed = await loadCollection("posts", changing, root, { cache });
+    await write({ "snippet.ts": "a" });
+    const settled = await loadCollection("posts", changing, root, { cache });
+
+    expect(outputs(mixed.documents)).toMatchObject([{ body: "ab" }]);
+    expect(outputs(settled.documents)).toMatchObject([{ body: "aa" }]);
+  });
+
+  it("reruns on a change past the start of an image only when the transform read all of it", async () => {
+    const { root, write } = await createProject({ "cover.jpg": longJpeg(1) });
+    const cache: EntryCache = new Map();
+    const runs: string[] = [];
+
+    const covers = defineCollection({
+      loader: loader([{ slug: "size" }, { slug: "contents" }]),
+      schema: z.object({}),
+      transform: async ({ slug }, { image, readFile }) => {
+        runs.push(slug);
+        const cover = await image("cover.jpg");
+
+        if (slug === "size") {
+          return { metadata: { cover } };
+        }
+
+        const contents = await readFile("cover.jpg");
+
+        return { metadata: { cover, last: contents.at(-1) } };
+      },
+    });
+
+    await loadCollection("posts", covers, root, { cache });
+    await write({ "cover.jpg": longJpeg(2) });
+
+    const { documents } = await loadCollection("posts", covers, root, {
+      cache,
+    });
+
+    expect(runs.toSorted()).toStrictEqual(["contents", "contents", "size"]);
+    expect(outputs(documents)).toMatchObject([
+      { metadata: { cover: { height: 20, width: 40 } } },
+      { metadata: { last: 2 } },
     ]);
   });
 
