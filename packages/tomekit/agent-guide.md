@@ -53,7 +53,7 @@ Requires Vite 8, TypeScript 7 and Node 24, or later. Frontmatter is YAML; data f
 - A **collection** has one `loader` and one `schema`. Its config name is its export name. It uses ASCII letters, digits and `_`, and starts with a letter. It can't be `collections`, a word JavaScript reserves, eg `default`, or a global the generated module uses, eg `Map` or `Date`.
 - A **document** has exactly four fields: `slug`, `metadata` (the schema's output, or what `transform` returned), `body` (the text after the frontmatter, or what `transform` returned) and `file` (`{ path }` relative to the root, or `undefined`).
 - `directory()` makes one document per file: Markdown (`.md`, `.markdown`, `.mdx` or no extension) with frontmatter as metadata, or YAML/JSON (`.yaml`, `.yml`, `.json`) as metadata whole with an empty body. Any other matched file is an error. The slug is metadata `slug`, or the path without the extension; `slug: (file) => string` changes the second. `files` defaults to `"**/*.md"`; `!` patterns exclude.
-- `file("data/authors.yaml")` loads one YAML/JSON file: a list of entries, each with `slug`, or a map from slug to entry. `{ single: true }` loads the whole file as one entry slugged by its file name.
+- `file("data/authors.yaml")` loads one YAML/JSON file: a list of entries, each with `slug`, or a map from slug to entry. `{ single: true }` loads the whole file as one entry. Its slug is the file's `slug` key, or the file name without the extension.
 
 ## Reading
 
@@ -126,7 +126,7 @@ A transform shared by several collections is a generic function: `function withU
 
 ## Your own loader
 
-For content that isn't in files `directory()` or `file()` reads, eg an API. `watch` takes globs relative to the root that rerun `load` in dev.
+For content that isn't in files `directory()` or `file()` reads, eg an API. `watch` takes globs relative to the root that rerun `load` in dev, `vite build --watch` and `tomekit watch`.
 
 ```ts
 authors: {
@@ -192,7 +192,7 @@ A feed or sitemap doesn't need this: serve it from a route in the app.
 ## Checking your work
 
 - `vite build` or `tomekit build` fails on broken content, listing every problem as `file:line:column: message`. Fix the file or schema it names.
-- Dev keeps serving and leaves broken documents out, showing the first error in the overlay.
+- Dev keeps serving and leaves broken documents out, showing every error in the overlay, at the first one's location.
 - `MissingPluginError`, or "does not provide an export named", means the plugin isn't in `vite.config.ts` or the script runs without `tomekit/register`.
 - Types in `.tomekit` update on each build and while the dev server runs.
 

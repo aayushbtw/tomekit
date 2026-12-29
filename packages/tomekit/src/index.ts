@@ -116,8 +116,9 @@ interface LoadContext {
   /** The project root, as an absolute path. */
   root: string;
   /**
-   * Reruns `load` in dev when a file matching these globs changes. Patterns
-   * are relative to the project root; start one with `!` to leave files out.
+   * Reruns `load` in dev, `vite build --watch` and `tomekit watch` when a file
+   * matching these globs changes. Patterns are relative to the project root;
+   * start one with `!` to leave files out.
    * A `!` pattern only leaves out files from the same call, so loaders that
    * call each other's `load` keep their own globs. Without a call, `load`
    * reruns only when the config changes.

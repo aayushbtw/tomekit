@@ -182,7 +182,7 @@ Every result is thrown away when any of these change:
 
 A result keeps the text of a [`valueModule`](/markdown#lazy-bodies) or [`textModule`](/mdx#mdx-without-a-file) body, so a module file in `.tomekit/modules` that was deleted or edited is written again without calling `transform`. The next build in a new process writes it, or the next build after `.tomekit/modules` itself is deleted. A dev server or `tomekit watch` that's already running doesn't notice one deleted file.
 
-Dev and builds keep separate results, since `dev` can change what a transform returns. A collection without `transform` isn't cached on disk, since it would save less than reading the cache costs. Without a lockfile, results are kept only in memory, while the dev server runs.
+Dev and builds keep separate results, since `dev` can change what a transform returns. A collection without `transform` isn't cached on disk, since it would save less than reading the cache costs. Without a lockfile, results are kept only in memory, while the dev server, `vite build --watch` or `tomekit watch` runs.
 
 So `transform` must depend only on its arguments, the code it imports, the files it reads with [`readFile`](#reading-other-files) and the images it reads with [`image`](#images). Read anything else, eg a file's last commit date or data from an API, in a [loader](/collections#your-own-loader), which runs on every build, and pass it in as metadata.
 
