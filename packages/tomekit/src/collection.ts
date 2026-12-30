@@ -848,7 +848,6 @@ async function loadCollection(
     profile?: Profile;
     readFiles?: Set<string>;
     rebuilds?: boolean;
-    /** Holds the documents' bodies, when they stay on disk. */
     store?: BodyStore;
     /** Receives each `watch` call as it happens, so a caller can match changes while `load` runs. */
     watched?: WatchGroup[];

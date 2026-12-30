@@ -55,7 +55,6 @@ type EncodedList = readonly Encoded[];
 
 /** One document in a cache file. */
 interface CacheRecord {
-  /** Where the body is in the file's `bodies`. */
   body?: readonly [hash: string, offset: number, length: number];
   dates?: readonly DateAt[];
   file?: string;

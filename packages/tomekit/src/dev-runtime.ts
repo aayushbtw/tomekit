@@ -1,6 +1,5 @@
 import type { DateParent, DatesAt, restoreDates } from "./query";
 
-/** A bodies file, open for as long as something can still read from it. */
 interface OpenBodies {
   /** Valid until the next call. */
   bytes(offset: number, length: number): Buffer;
@@ -85,8 +84,7 @@ type DevDocuments = readonly [
 ];
 
 /**
- * The documents of a dev documents file, each reading its body when something
- * first asks for it. Inlined in the dev module like `openBodies`.
+ * Inlined in the dev module like `openBodies`.
  *
  * @internal
  */

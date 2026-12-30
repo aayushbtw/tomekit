@@ -27,7 +27,6 @@ interface DateAt {
   time: number | null;
 }
 
-/** A document as JSON text, with its Dates and its body to put back. */
 interface JsonDocument {
   /** The body, when `json` starts with `NO_BODY`. */
   body?: StoredBody;
@@ -37,7 +36,6 @@ interface JsonDocument {
 
 type SerializedDocument = Exclude<Serialized, { json: string }> | JsonDocument;
 
-/** How a document's JSON starts when its body is in a `BodyStore`. */
 const NO_BODY = '{"body":null';
 
 /** The name an image's import is bound to. From its path alone, so cached source stays valid; `_` is kept for generated names. */
@@ -127,7 +125,6 @@ function sourceOf(serialized: Serialized): string {
     : serialized.source;
 }
 
-/** How `escapedForSingleQuotes` of the JSON writes each ASCII character that it changes. */
 const ESCAPES = Array.from({ length: 128 }, (_, byte) => {
   const character = String.fromCodePoint(byte);
   const json = JSON.stringify(character).slice(1, -1);

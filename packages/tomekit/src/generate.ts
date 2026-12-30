@@ -339,7 +339,6 @@ function hasText(file: string, pieces: Iterable<Buffer | string>): boolean {
   }
 }
 
-/** Synchronous, like `replaceFileSync`. */
 function writeContent(
   directory: string,
   pieces: () => Iterable<Buffer | string>,

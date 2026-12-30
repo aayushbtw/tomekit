@@ -142,7 +142,6 @@ function documentMetadata(document: ContentValue): ContentValue {
   return isFields(document) ? document.metadata : undefined;
 }
 
-/** With a `store`, the body goes there when JSON holds the rest of the document. */
 function documentContents(
   document: ContentValue,
   store?: BodyStore
@@ -150,11 +149,11 @@ function documentContents(
   const metadata = documentMetadata(document);
 
   if (store !== undefined && isFields(document)) {
-    const { body } = document;
+    const { body, ...fields } = document;
 
     // UTF-8 can't hold half of a surrogate pair.
     if (isString(body) && body.isWellFormed()) {
-      const rest = serializeDocument({ ...document, body: null });
+      const rest = serializeDocument({ body: null, ...fields });
 
       if ("json" in rest) {
         return { metadata, serialized: { ...rest, body: store.add(body) } };

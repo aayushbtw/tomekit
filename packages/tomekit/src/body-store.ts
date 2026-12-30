@@ -7,16 +7,11 @@ import { openBodies } from "./dev-runtime";
 import { createBodiesFile, StoredBody } from "./stored-body";
 import type { BodiesFile } from "./stored-body";
 
-/** How much the bodies nothing uses anymore can take up, beyond as much as the used ones do. */
 const SPARE_BYTES = 1024 * 1024;
 
-/**
- * The bodies of one builder's documents, on disk instead of in memory. Each
- * builder writes its own files, so two dev servers never write to the same one.
- */
+/** Each builder writes its own files, so two dev servers never write to the same one. */
 class BodyStore {
   readonly #folder: string;
-  /** By hash, so an equal body isn't written twice. */
   readonly #bodies = new Map<string, StoredBody>();
   #file: BodiesFile | undefined;
   #previous: string | undefined;
@@ -41,7 +36,6 @@ class BodyStore {
     return this.#add(Buffer.from(body), hash("sha1", body, "base64"));
   }
 
-  /** Copies a body from another store's file, or returns `undefined` when the bytes there aren't it. */
   adopt(
     file: string,
     {
@@ -59,8 +53,7 @@ class BodyStore {
 
   /**
    * Makes sure one file on disk holds every body in `used`, which is all of
-   * them, and returns its path. Starts another file when someone deleted this
-   * one or most of it is no longer used.
+   * them, and returns its path.
    */
   keep(used: ReadonlySet<StoredBody>): string | undefined {
     if (used.size === 0) {

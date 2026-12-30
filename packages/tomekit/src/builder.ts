@@ -330,7 +330,6 @@ class ContentBuilder {
   #codeKey: Promise<string | undefined> | undefined;
   /** Each collection's cache, read from disk once per key. */
   readonly #caches = new Map<string, Promise<EntryCache>>();
-  /** The bodies file each saved cache points into. */
   readonly #savedBodies = new Map<string, string | undefined>();
   readonly #store: BodyStore | undefined;
   /** Each collection's last result, reused until a file it watches or the config changes. */

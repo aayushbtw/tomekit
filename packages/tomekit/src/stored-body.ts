@@ -19,7 +19,6 @@ function createBodiesFile(folder: string): BodiesFile {
   return { open: openBodies(file, "wx+"), path: file, size: 0 };
 }
 
-/** Returns where the bytes start. */
 function append(file: BodiesFile, bytes: Buffer): number {
   const offset = file.size;
   let written = 0;

@@ -1526,7 +1526,6 @@ export default defineConfig({
 });
 `;
 
-/** A dev server's builder. `load` gives its module and how many transforms ran. */
 function devBuilder(root: string) {
   const builder = new ContentBuilder({
     configPath: path.join(root, "tomekit.config.ts"),

@@ -24,7 +24,6 @@ function isRunning(pid: number): boolean {
   }
 }
 
-/** Deletes the folders in `directory` that no running dev server made. */
 function removeStoppedFolders(directory: string) {
   const names = existsSync(directory) ? readdirSync(directory) : [];
 
