@@ -1,6 +1,6 @@
 # TSDoc
 
-Everything users import from `tomekit`, `tomekit/content`, `tomekit/content-modules` and `tomekit/vite`, plus each option field, gets a one-sentence summary, then an `@example` that runs as written, with results in trailing comments.
+Everything users import from `tomekit`, `tomekit/content`, `tomekit/content-modules`, `tomekit/markdown` and `tomekit/vite`, plus each option field, gets a one-sentence summary, then an `@example` that runs as written, with results in trailing comments.
 
 ````ts
 /**

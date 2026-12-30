@@ -462,12 +462,15 @@ async function lockfilesOf(root: string): Promise<Buffer[]> {
   );
 }
 
-/** tomekit's own code: every module next to this one, so a new version or a local build clears the cache. */
+/** tomekit's own code, so a new version or a local build clears the cache. */
 async function ownCode(): Promise<Buffer[]> {
   const extension = path.extname(import.meta.filename);
 
   const entries = await readdir(import.meta.dirname);
-  const names = entries.filter((name) => name.endsWith(extension)).toSorted();
+
+  const names = entries
+    .filter((name) => name.endsWith(extension) || name.endsWith(".wasm"))
+    .toSorted();
 
   return await Promise.all(
     names.map(

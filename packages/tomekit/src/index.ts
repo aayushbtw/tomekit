@@ -744,6 +744,7 @@ export {
   DuplicateCachedPluginError,
   InvalidConfigError,
   InvalidModuleExtensionError,
+  MarkdownRenderError,
   MisplacedModuleError,
   MissingDefaultExportError,
   MissingFileError,

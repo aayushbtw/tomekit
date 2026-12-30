@@ -1,0 +1,372 @@
+namespace markdown
+
+/// Renders GFM as pieces joined by NUL bytes, which `src/markdown.ts` replaces in the source, so none is content.
+///
+/// The first piece is HTML. After it, each heading adds its level, its plain text, and the HTML that
+/// continues inside the open heading. With `split_code`, each code block adds an empty level, its language,
+/// meta and code, and the HTML after the block.
+///
+/// Returns the output's length. When it exceeds `out`, nothing was written, and the caller retries with more room.
+@export("render") pub fn render(source: [u8], split_code: u32, mut out: [u8]) -> u32 {
+    let w = Writer { out: Vec.with_capacity<u8>(source.len + source.len / 2), split_code: split_code != 0, cells: [] }
+    let s = md.EventStream.new(.Gfm)
+    s.feed(source) { batch, mut inlines => write_batch(mut w, batch, mut inlines) }
+    s.finish() { batch, mut inlines => write_batch(mut w, batch, mut inlines) }
+    let n = w.out.len()
+    if n <= out.len() { std.slice.copy_bytes(mut out, w.out.view_of()) }
+    n.to_u32()
+}
+
+struct Writer { out: Vec<u8>, split_code: bool, cells: Vec<md.Span> }
+
+fn write_batch(mut w: Writer, batch: md.Batch, mut inlines: md.Inlines) {
+    for i in 0..batch.events.len {
+        match batch.events[i] {
+            .Quote { count } => repeat(mut w.out, b"<blockquote>\n", count),
+            .EndQuote { count } => repeat(mut w.out, b"</blockquote>\n", count),
+            .Item { kind, position, task } => {
+                if position is .First { .. } { open_list(mut w.out, kind) }
+                open_item(mut w.out, task, batch.events, i + 1)
+            }
+            .EndItem => w.out.push_bytes(b"</li>\n"),
+            .EndList { kind, count } => repeat(mut w.out, if kind is .Bullet { b"</li>\n</ul>\n" } else { b"</li>\n</ol>\n" }, count),
+            .Heading { level, text } => write_heading(mut w.out, level, text.slice(batch.text), mut inlines),
+            .Para { text, .. } => write_paragraph(mut w.out, batch, i, text, mut inlines),
+            .Rule => w.out.push_bytes(b"<hr />\n"),
+            .Code { info, text } => write_code(mut w, info.slice(batch.text), text.slice(batch.text)),
+            .Raw { text } => w.out.push_bytes(text.slice(batch.text)),
+            .Table { text, layout } => write_table(mut w, text.slice(batch.text), layout.body, batch.columns[layout.start..layout.end], mut inlines),
+        }
+    }
+}
+
+fn repeat(mut out: Vec<u8>, tag: [u8], count: u64) {
+    for _ in 0..count { out.push_bytes(tag) }
+}
+
+fn open_list(mut out: Vec<u8>, kind: md.ListKind) {
+    match kind {
+        .Bullet => out.push_bytes(b"<ul>\n"),
+        .Ordered { start } => {
+            out.push_bytes(b"<ol")
+            if start != 1 {
+                out.push_bytes(b" start=\"")
+                out.push_u64(start)
+                out.push('"')
+            }
+            out.push_bytes(b">\n")
+        }
+    }
+}
+
+fn is_loose_para(events: [md.Block], at: u64) -> bool {
+    at < events.len && events[at] is .Para { .. } && !md.is_tight_para(events, at)
+}
+
+fn open_item(mut out: Vec<u8>, task: md.TaskState, events: [md.Block], next: u64) {
+    out.push_bytes(b"<li>")
+    let is_empty = next >= events.len || events[next] is .EndItem | .EndList { .. }
+    if !is_empty && !md.is_tight_para(events, next) { out.push('\n') }
+    // A loose item's checkbox goes inside its paragraph, or it would sit on a line of its own.
+    if !is_loose_para(events, next) { write_checkbox(mut out, task) }
+}
+
+fn write_checkbox(mut out: Vec<u8>, task: md.TaskState) {
+    match task {
+        .None => {}
+        .Unchecked => out.push_bytes(b"<input disabled=\"\" type=\"checkbox\"> "),
+        .Checked => out.push_bytes(b"<input checked=\"\" disabled=\"\" type=\"checkbox\"> "),
+    }
+}
+
+fn write_paragraph(mut out: Vec<u8>, batch: md.Batch, at: u64, text: md.Span, mut inlines: md.Inlines) {
+    let events = batch.events
+    let is_tight = md.is_tight_para(events, at)
+    if !is_tight {
+        out.push_bytes(b"<p>")
+        if at > 0 && events[at - 1] is .Item { task, .. } { write_checkbox(mut out, task) }
+    }
+    let state = InlineState.new()
+    inlines.parse(text.slice(batch.text)) { inline => write_inline(mut out, mut state, inline) }
+    if !is_tight { out.push_bytes(b"</p>\n") }
+    else if at + 1 < events.len && !(events[at + 1] is .EndItem | .EndList { .. }) { out.push('\n') }
+}
+
+fn write_heading(mut out: Vec<u8>, level: u64, text: [u8], mut inlines: md.Inlines) {
+    let digit = '0' + level.to_u8()
+    out.push(0)
+    out.push(digit)
+    out.push(0)
+    write_plain(mut out, text, mut inlines)
+    out.push(0)
+    let state = InlineState.new()
+    inlines.parse(text) { inline => write_inline(mut out, mut state, inline) }
+    out.push_bytes(b"</h")
+    out.push(digit)
+    out.push_bytes(b">\n")
+}
+
+/// The text a browser would show for the rendered heading: no tags, no image descriptions, line breaks as line feeds.
+fn write_plain(mut out: Vec<u8>, text: [u8], mut inlines: md.Inlines) {
+    let images: u64 = 0
+    inlines.parse(text) { inline =>
+        match inline {
+            .Image { .. } => images += 1,
+            .EndImage => images -= 1,
+            .Text { text } | .Code { text } | .Autolink { text, .. } => if images == 0 { out.push_bytes(text) },
+            .Break { .. } => if images == 0 { out.push('\n') },
+            .Html { .. } | .Open { .. } | .Close { .. } | .Link { .. } | .EndLink => {}
+        }
+    }
+}
+
+fn write_code(mut w: Writer, info: [u8], code: [u8]) {
+    let decoded: Vec<u8> = []
+    if std.bytes.find_byte2(info, 0, info.len, '\\', '&') < info.len { unescape(mut decoded, info) } else { decoded.push_bytes(info) }
+    let words = trim(decoded.view_of())
+    let end: u64 = 0
+    while end < words.len && !is_space(words[end]) { end += 1 }
+    let language = words[..end]
+    if w.split_code {
+        w.out.push_bytes(b"\0\0")
+        w.out.push_bytes(language)
+        w.out.push(0)
+        w.out.push_bytes(trim(words[end..]))
+        w.out.push(0)
+        // The line feed that ends the last line isn't part of the code.
+        w.out.push_bytes(if code.len > 0 { code[..code.len - 1] } else { code })
+        w.out.push(0)
+        return
+    }
+    w.out.push_bytes(b"<pre><code")
+    if language.len > 0 {
+        w.out.push_bytes(b" class=\"language-")
+        write_escaped(mut w.out, language)
+        w.out.push('"')
+    }
+    w.out.push('>')
+    write_escaped(mut w.out, code)
+    w.out.push_bytes(b"</code></pre>\n")
+}
+
+/// Unlike `std.bytes.is_space`, leaves out the vertical tab, which isn't whitespace in CommonMark.
+fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == 0x0c || b == '\r' }
+
+fn trim(text: [u8]) -> [u8] {
+    let start: u64 = 0
+    let end = text.len
+    while start < end && is_space(text[start]) { start += 1 }
+    while end > start && is_space(text[end - 1]) { end -= 1 }
+    text[start..end]
+}
+
+fn write_table(mut w: Writer, table: [u8], body: u64, columns: [md.TableColumn], mut inlines: md.Inlines) {
+    w.out.push_bytes(b"<table>\n<thead>\n<tr>\n")
+    for column in columns { write_cell(mut w.out, "th", column.align, column.cell.slice(table), mut inlines) }
+    w.out.push_bytes(b"</tr>\n</thead>\n")
+    if body >= table.len {
+        w.out.push_bytes(b"</table>\n")
+        return
+    }
+    w.out.push_bytes(b"<tbody>\n")
+    let at = body
+    let padded: u64 = 0
+    while at < table.len {
+        let start = at
+        let end = std.bytes.next_line(table, mut at)
+        let row = table[start..end]
+        md.split_table_row(row, mut w.cells)
+        let present = std.num.min(w.cells.len(), columns.len)
+        let missing = columns.len - present
+        // Bounds the output of a wide table with many one-cell rows, as `md` does.
+        if padded + missing > 1024 + at / 8 { missing = 0 }
+        padded += missing
+        w.out.push_bytes(b"<tr>\n")
+        for i in 0..present { write_cell(mut w.out, "td", columns[i].align, w.cells[i].slice(row), mut inlines) }
+        for i in present..present + missing { write_cell(mut w.out, "td", columns[i].align, b"", mut inlines) }
+        w.out.push_bytes(b"</tr>\n")
+    }
+    w.out.push_bytes(b"</tbody>\n</table>\n")
+}
+
+fn write_cell(mut out: Vec<u8>, tag: str, align: md.Align, cell: [u8], mut inlines: md.Inlines) {
+    out.push('<')
+    out.push_bytes(tag)
+    match align {
+        .None => {}
+        .Left => out.push_bytes(b" align=\"left\""),
+        .Right => out.push_bytes(b" align=\"right\""),
+        .Center => out.push_bytes(b" align=\"center\""),
+    }
+    out.push('>')
+    let state = InlineState.new()
+    inlines.parse_cell(cell) { inline => write_inline(mut out, mut state, inline) }
+    out.push_bytes(b"</")
+    out.push_bytes(tag)
+    out.push_bytes(b">\n")
+}
+
+/// `title` holds an image's title until its description, which comes first in the source, is written.
+struct InlineState { in_link: bool, images: u64, title: Option<Vec<u8>> }
+
+fn InlineState.new() -> InlineState { InlineState { in_link: false, images: 0, title: .None } }
+
+fn write_inline(mut out: Vec<u8>, mut state: InlineState, inline: md.Inline) {
+    // An image's description is an attribute, so only its text is kept.
+    if state.images > 0 {
+        match inline {
+            .Image { .. } => state.images += 1,
+            .EndImage => {
+                state.images -= 1
+                if state.images == 0 {
+                    out.push('"')
+                    if std.mem.take(mut state.title) is .Some(title) { write_title(mut out, title.view_of()) }
+                    out.push_bytes(b" />")
+                }
+            }
+            .Text { text } | .Code { text } | .Html { text } | .Autolink { text, .. } => write_escaped(mut out, text),
+            .Break { .. } => out.push(' '),
+            .Open { .. } | .Close { .. } | .Link { .. } | .EndLink => {}
+        }
+        return
+    }
+    match inline {
+        .Text { text } => write_escaped(mut out, text),
+        .Code { text } => {
+            out.push_bytes(b"<code>")
+            write_escaped(mut out, text)
+            out.push_bytes(b"</code>")
+        }
+        .Html { text } => out.push_bytes(text),
+        .Autolink { kind, text, .. } => write_autolink(mut out, kind, text, state.in_link),
+        .Open { tag } => out.push_bytes(match tag { .Em => "<em>", .Strong => "<strong>", .Del => "<del>" }),
+        .Close { tag } => out.push_bytes(match tag { .Em => "</em>", .Strong => "</strong>", .Del => "</del>" }),
+        .Link { dest, title, .. } => {
+            state.in_link = true
+            out.push_bytes(b"<a href=\"")
+            write_url(mut out, dest)
+            out.push('"')
+            if title is .Some(text) { write_title(mut out, text) }
+            out.push('>')
+        }
+        .EndLink => {
+            state.in_link = false
+            out.push_bytes(b"</a>")
+        }
+        .Image { dest, title, .. } => {
+            state.images = 1
+            state.title = if title is .Some(text) { .Some(text.to_vec()) } else { .None }
+            out.push_bytes(b"<img src=\"")
+            write_url(mut out, dest)
+            out.push_bytes(b"\" alt=\"")
+        }
+        .EndImage => {}
+        .Break { kind } => out.push_bytes(if kind is .Hard { "<br />\n" } else { "\n" }),
+    }
+}
+
+fn write_title(mut out: Vec<u8>, title: [u8]) {
+    out.push_bytes(b" title=\"")
+    write_escaped(mut out, title)
+    out.push('"')
+}
+
+fn write_autolink(mut out: Vec<u8>, kind: md.AutoKind, text: [u8], in_link: bool) {
+    if in_link {
+        write_escaped(mut out, text)
+        return
+    }
+    out.push_bytes(b"<a href=\"")
+    match kind {
+        .Email => out.push_bytes(b"mailto:"),
+        .Www => out.push_bytes(b"http://"),
+        .Uri | .Address => {}
+    }
+    write_url(mut out, text)
+    out.push_bytes(b"\">")
+    write_escaped(mut out, text)
+    out.push_bytes(b"</a>")
+}
+
+fn write_escaped(mut out: Vec<u8>, text: [u8]) {
+    let start: u64 = 0
+    for i in 0..text.len {
+        let entity: str = match text[i] {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            _ => continue,
+        }
+        out.push_bytes(text[start..i])
+        out.push_bytes(entity)
+        start = i + 1
+    }
+    out.push_bytes(text[start..])
+}
+
+/// Percent-encodes what a URL can't hold, and keeps escapes that are already there.
+fn write_url(mut out: Vec<u8>, url: [u8]) {
+    for b in url {
+        if std.text.is_ascii_alnum(b) || std.bytes.find_byte(b"-_.+!*(),%#@?=;:/$~", 0, 19, b) < 19 { out.push(b) }
+        else if b == '&' { out.push_bytes(b"&amp;") }
+        else if b == '\'' { out.push_bytes(b"&#x27;") }
+        else {
+            out.push('%')
+            out.push(std.enc.hex_digit_upper(b.to_u64() >> 4))
+            out.push(std.enc.hex_digit_upper(b.to_u64() & 15))
+        }
+    }
+}
+
+/// Resolves the backslash escapes and character references of a code block's info string, which `md` leaves as written.
+fn unescape(mut out: Vec<u8>, text: [u8]) {
+    let i: u64 = 0
+    while i < text.len {
+        if text[i] == '\\' && i + 1 < text.len && is_punctuation(text[i + 1]) {
+            out.push(text[i + 1])
+            i += 2
+            continue
+        }
+        if text[i] == '&' {
+            let end = reference_into(mut out, text, i)
+            if end > i {
+                i = end
+                continue
+            }
+        }
+        out.push(text[i])
+        i += 1
+    }
+}
+
+fn is_punctuation(b: u8) -> bool { b > ' ' && b < 127 && !std.text.is_ascii_alnum(b) }
+
+/// Writes the character reference whose `&` is at `at` and returns its end, or `at` when there is none.
+fn reference_into(mut out: Vec<u8>, text: [u8], at: u64) -> u64 {
+    let from = at + 1
+    let end = std.bytes.find_byte(text, from, std.num.min(text.len, from + html.MAX_ENTITY_NAME_LEN + 1), ';')
+    if end == text.len || text[end] != ';' { return at }
+    let name = text[from..end]
+    let decoded: [u8; 6] = [0; 6]
+    let len = if name.len > 0 && name[0] == '#' { number_into(mut decoded, name[1..]) } else { html.named_entity_into(name, mut decoded) }
+    if len == 0 { return at }
+    out.push_bytes(decoded[..len])
+    end + 1
+}
+
+fn number_into(mut out: [u8], digits: [u8]) -> u64 {
+    let is_hex = digits.len > 0 && (digits[0] == 'x' || digits[0] == 'X')
+    let start: u64 = if is_hex { 1 } else { 0 }
+    let count = digits.len - start
+    if count == 0 || count > (if is_hex { 6 } else { 7 }) { return 0 }
+    let value: u64 = 0
+    for b in digits[start..] {
+        let .Some(digit) = std.enc.hex_nibble(b) else { return 0 }
+        if !is_hex && digit > 9 { return 0 }
+        value = value * (if is_hex { 16 } else { 10 }) + digit.to_u64()
+    }
+    // Neither zero, a surrogate nor a value past Unicode's end is a character.
+    if value == 0 { value = 0xfffd }
+    std.bytes.encode_utf8_at(mut out, 0, value.to_u32()) ?? std.bytes.encode_utf8_at(mut out, 0, 0xfffd) ?? 0
+}

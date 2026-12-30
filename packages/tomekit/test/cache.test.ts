@@ -1,8 +1,9 @@
+import { cp } from "node:fs/promises";
 import path from "node:path";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { readCache, writeCache } from "../src/cache";
+import { codeKey, readCache, writeCache } from "../src/cache";
 import type { BuiltDocument, FileRead } from "../src/collection";
 import { imageOf } from "../src/image";
 import { serialize } from "../src/serialize";
@@ -93,5 +94,25 @@ describe("writeCache and readCache", () => {
     });
 
     expect(read.get("one")?.document.reads).toStrictEqual(reads);
+  });
+});
+
+describe(codeKey, () => {
+  it("changes with the Markdown renderer, so its old output isn't reused", async () => {
+    const project = await createProject({ "pnpm-lock.yaml": "" });
+    const source = path.join(project.root, "src");
+    await cp(path.join(import.meta.dirname, "../src"), source, {
+      recursive: true,
+    });
+
+    const copy = await vi.importActual<typeof import("../src/cache")>(
+      path.join(source, "cache.ts")
+    );
+
+    const before = await copy.codeKey(project.root);
+    await project.write({ "src/markdown.wasm": "rebuilt" });
+
+    expect(before).toBeDefined();
+    await expect(copy.codeKey(project.root)).resolves.not.toBe(before);
   });
 });

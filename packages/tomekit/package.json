@@ -36,6 +36,10 @@
       "types": "./dist/content-modules.d.mts",
       "default": "./dist/content-modules.mjs"
     },
+    "./markdown": {
+      "types": "./dist/markdown.d.mts",
+      "default": "./dist/markdown.mjs"
+    },
     "./register": {
       "types": "./dist/register.d.mts",
       "default": "./dist/register.mjs"

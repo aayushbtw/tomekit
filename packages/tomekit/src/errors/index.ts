@@ -12,6 +12,8 @@ export { InvalidConfigError } from "./invalid-config-error";
 
 export { InvalidModuleExtensionError } from "./invalid-module-extension-error";
 
+export { MarkdownRenderError } from "./markdown-render-error";
+
 export { MisplacedModuleError } from "./misplaced-module-error";
 
 export { MissingDefaultExportError } from "./missing-default-export-error";
