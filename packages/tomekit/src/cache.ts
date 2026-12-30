@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
+import type { BodyStore } from "./body-store";
 import { isFile, isFileRead } from "./collection";
 import type {
   BuiltDocument,
@@ -11,9 +12,10 @@ import type {
   SkippedDocument,
 } from "./collection";
 import { documentContents, documentMetadata } from "./document";
-import { replaceFile } from "./generate";
+import { replaceFile, replaceFileSync } from "./generate";
 import { imagePathOf, isImage, withImagePath } from "./image";
 import { isBoolean, isNumber, isObject, isPrimitive, isString } from "./kind";
+import { NO_BODY } from "./serialize";
 import type { DateAt } from "./serialize";
 import {
   assertContentValue,
@@ -53,6 +55,7 @@ type EncodedList = readonly Encoded[];
 
 /** One document in a cache file. */
 interface CacheRecord {
+  body?: readonly [hash: string, offset: number, length: number];
   dates?: readonly DateAt[];
   file?: string;
   moduleImages?: string[];
@@ -69,6 +72,8 @@ interface CacheRecord {
 }
 
 interface CacheFile {
+  /** The file that holds the bodies, relative to this one. */
+  bodies?: string;
   collection: string;
   entries: CacheRecord[];
   key: string;
@@ -161,15 +166,33 @@ function isDateAt(value: unknown): value is DateAt {
   );
 }
 
+function hasStoredBody(
+  value: unknown
+): value is Required<Pick<CacheRecord, "body" | "json">> {
+  return (
+    isPlainObject(value) &&
+    "json" in value &&
+    isString(value.json) &&
+    value.json.startsWith(NO_BODY) &&
+    "body" in value &&
+    Array.isArray(value.body) &&
+    value.body.length === 3 &&
+    isString(value.body[0]) &&
+    isNumber(value.body[1]) &&
+    isNumber(value.body[2])
+  );
+}
+
 function hasOptionalFields(
   value: unknown
 ): value is Pick<
   CacheRecord,
-  "dates" | "file" | "module" | "moduleImages" | "moduleText" | "reads"
+  "body" | "dates" | "file" | "module" | "moduleImages" | "moduleText" | "reads"
 > {
   return (
     isPlainObject(value) &&
     !(
+      ("body" in value && !hasStoredBody(value)) ||
       ("dates" in value &&
         !(
           "json" in value &&
@@ -214,6 +237,7 @@ function isCacheRecord(value: unknown): value is CacheRecord {
 function isCacheFile(value: unknown): value is CacheFile {
   return (
     isPlainObject(value) &&
+    (!("bodies" in value) || isString(value.bodies)) &&
     "collection" in value &&
     isString(value.collection) &&
     "key" in value &&
@@ -401,9 +425,18 @@ function recordOf(
     moduleText,
   };
 
-  return "value" in document
-    ? { ...record, value: encode(document.value) }
-    : { ...record, ...document.serialized };
+  if ("value" in document) {
+    return { ...record, value: encode(document.value) };
+  }
+
+  const { body, dates, json } = document.serialized;
+
+  return {
+    ...record,
+    body: body && [body.hash, body.offset, body.length],
+    dates,
+    json,
+  };
 }
 
 function isDateKeys(
@@ -453,11 +486,14 @@ function restoreDate(document: ContentValue, { at, time }: DateAt): boolean {
   return true;
 }
 
-/** The document a record holds, or `undefined` when its Dates are broken. */
+/** The document a record holds, or `undefined` when its Dates or its body are broken. */
 function documentOf(
-  record: CacheRecord
+  record: CacheRecord,
+  bodies: string,
+  store: BodyStore | undefined
 ): BuiltDocument | SkippedDocument | undefined {
   const {
+    body,
     dates,
     file,
     json,
@@ -484,12 +520,23 @@ function documentOf(
       }
     }
 
-    return {
-      ...origin,
-      ...modules,
-      metadata: documentMetadata(document),
-      serialized: dates === undefined ? { json } : { dates, json },
-    };
+    const serialized = dates === undefined ? { json } : { dates, json };
+    const contents = { ...modules, metadata: documentMetadata(document) };
+
+    if (body === undefined) {
+      return { ...origin, ...contents, serialized };
+    }
+
+    const [hash, offset, length] = body;
+    const stored = store?.adopt(bodies, { hash, length, offset });
+
+    return (
+      stored && {
+        ...origin,
+        ...contents,
+        serialized: { ...serialized, body: stored },
+      }
+    );
   }
 
   if (value !== undefined) {
@@ -602,7 +649,12 @@ async function cacheKey(
  */
 async function readCache(
   file: string,
-  { collection, key, root }: { collection: string; key: string; root: string }
+  {
+    collection,
+    key,
+    root,
+    store,
+  }: { collection: string; key: string; root: string; store?: BodyStore }
 ): Promise<EntryCache> {
   // Only a cache: anything wrong with it means building without it.
   try {
@@ -626,13 +678,14 @@ async function readCache(
     );
 
     const cache: EntryCache = new Map();
+    const bodies = path.resolve(path.dirname(file), parsed.bodies ?? "");
 
     for (const [index, record] of parsed.entries.entries()) {
       if (present[index] !== true) {
         continue;
       }
 
-      const document = documentOf(record);
+      const document = documentOf(record, bodies, store);
 
       if (document === undefined) {
         return new Map();
@@ -648,10 +701,12 @@ async function readCache(
 }
 
 function* cacheText({
+  bodies,
   collection,
   entries,
   key,
 }: {
+  bodies: string | undefined;
   collection: string;
   entries: readonly CachedEntry[];
   key: string;
@@ -668,20 +723,41 @@ function* cacheText({
     }
   }
 
-  yield `${piece}],"key":${JSON.stringify(key)}}`;
+  const last = JSON.stringify({ key, bodies }).slice(1);
+
+  yield `${piece}],${last}`;
 }
 
 async function writeCache(
   file: string,
   {
+    bodiesFile,
     cache,
     collection,
     key,
-  }: { cache: EntryCache; collection: string; key: string }
+  }: {
+    bodiesFile?: string | undefined;
+    cache: EntryCache;
+    collection: string;
+    key: string;
+  }
 ): Promise<void> {
   // Copied before the first `await`, since a rebuild can change the cache during the write.
   const entries = [...cache.values()];
-  await replaceFile(file, cacheText({ collection, entries, key }));
+
+  const bodies =
+    bodiesFile === undefined
+      ? undefined
+      : path.relative(path.dirname(file), bodiesFile);
+
+  const text = cacheText({ bodies, collection, entries, key });
+
+  if (bodies === undefined) {
+    await replaceFile(file, text);
+  } else {
+    // At once, since a later build can move the bodies.
+    replaceFileSync(file, text);
+  }
 }
 
 export {

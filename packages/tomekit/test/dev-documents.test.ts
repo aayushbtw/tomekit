@@ -20,9 +20,11 @@ describe(writeDevDocuments, () => {
       [`${stopped}/posts.json`]: "",
     });
 
-    writeDevDocuments(path.join(root, own), [
-      { name: "posts", serialized: [{ json: "{}" }] },
-    ]);
+    writeDevDocuments(
+      path.join(root, own),
+      [{ name: "posts", serialized: [{ json: "{}" }] }],
+      undefined
+    );
 
     const folders = await readdir(root);
 

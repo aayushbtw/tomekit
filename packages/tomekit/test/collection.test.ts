@@ -304,6 +304,27 @@ describe(loadCollection, () => {
     expect(documents[0]?.serialized).toHaveProperty("json");
   });
 
+  it("waits for a transform result with a `then` method", async () => {
+    const promise = Promise.resolve({ body: "Later" });
+    // oxlint-disable-next-line unicorn/no-thenable -- What the test is about.
+    const later = { then: promise.then.bind(promise) };
+
+    const collection = defineCollection({
+      loader: loader([hello]),
+      schema,
+      transform: () => later,
+    });
+
+    const { documents, errors } = await loadCollection(
+      "posts",
+      collection,
+      ROOT
+    );
+
+    expect(errors).toStrictEqual([]);
+    expect(outputs(documents)).toMatchObject([{ body: "Later" }]);
+  });
+
   it("leaves out entries the transform skips", async () => {
     const published = defineCollection({
       loader: loader([

@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { runnerImport } from "vite";
 
+import { BodyStore } from "./body-store";
 import { cacheKey, codeKey, readCache, writeCache } from "./cache";
 import { loadCollection } from "./collection";
 import type {
@@ -16,6 +17,7 @@ import type {
   WatchGroup,
 } from "./collection";
 import { configIssues } from "./config";
+import { removeFolders } from "./dev-documents";
 import { GLOB_ESCAPE, isReplayable } from "./directory";
 import { moduleKey } from "./document";
 import {
@@ -48,6 +50,7 @@ import {
   writeSnapshot,
 } from "./snapshot";
 import type { Input } from "./snapshot";
+import type { StoredBody } from "./stored-body";
 import { checkUnique } from "./unique";
 import { isPlainObject } from "./value";
 import { contains } from "./watcher";
@@ -65,6 +68,8 @@ const OUTPUTS = [
 
 /** The generated module and what happened while building it. */
 interface Build {
+  /** The file that holds the bodies missing from `collections`, written again if it's gone. */
+  bodiesFile: () => string | undefined;
   /** JavaScript for the `tomekit/content` module, generated on every call when the builder rebuilds. */
   code: () => string;
   /** `undefined` for a replayed build. */
@@ -237,6 +242,26 @@ async function generatedModuleFiles(root: string): Promise<Set<string>> {
   }
 }
 
+function storedBodies(
+  loaded: readonly { cache?: EntryCache; documents: BuiltDocument[] }[]
+): Set<StoredBody> {
+  const documents = loaded.flatMap(({ cache, documents: built }) => [
+    ...built,
+    // Also holds those a broken reference leaves out, which a fix brings back.
+    ...[...(cache?.values() ?? [])].map(({ document }) => document),
+  ]);
+
+  return new Set(
+    documents.flatMap((document) =>
+      "serialized" in document &&
+      "json" in document.serialized &&
+      document.serialized.body !== undefined
+        ? [document.serialized.body]
+        : []
+    )
+  );
+}
+
 type CheckedCollection = Pick<
   CollectionResult,
   "broken" | "documents" | "skipped"
@@ -306,6 +331,8 @@ class ContentBuilder {
   #codeKey: Promise<string | undefined> | undefined;
   /** Each collection's cache, read from disk once per key. */
   readonly #caches = new Map<string, Promise<EntryCache>>();
+  readonly #savedBodies = new Map<string, string | undefined>();
+  readonly #store: BodyStore | undefined;
   /** Each collection's last result, reused until a file it watches or the config changes. */
   readonly #results = new Map<string, CollectionResult>();
   /** Each collection's `watch` calls from its last `load`. */
@@ -330,6 +357,17 @@ class ContentBuilder {
 
   constructor(options: BuilderOptions) {
     this.#options = options;
+    const { dev, rebuilds } = options;
+
+    if (dev && rebuilds) {
+      this.#store = new BodyStore(
+        path.join(this.#cacheFolder(), `${process.pid}-${randomUUID()}`)
+      );
+    }
+  }
+
+  close(): void {
+    this.#store?.close();
   }
 
   /** Files and folders whose changes `changed` looks for, for `vite build --watch`. */
@@ -641,6 +679,7 @@ class ContentBuilder {
             profile,
             readFiles,
             rebuilds,
+            store: this.#store,
             watched,
           }));
 
@@ -691,6 +730,8 @@ class ContentBuilder {
       ...checked.errors,
     ];
 
+    const bodies = storedBodies(loaded);
+    const bodiesFile = () => this.#store?.keep(bodies);
     const kept = collections.flatMap(({ documents }) => documents);
 
     const modules = [
@@ -740,6 +781,8 @@ class ContentBuilder {
 
     if (current) {
       const directory = path.join(root, OUTPUT);
+      const savedBodies = bodiesFile();
+      this.#writeContent(serialized, code);
 
       const slugs = collections.map(({ documents, name }) => ({
         name,
@@ -749,11 +792,8 @@ class ContentBuilder {
       [typesWritten, generatedModules] = await Promise.all([
         writeTypes(directory, configPath, slugs),
         this.#writeGeneratedModules(kept),
-        this.#writeContent(serialized, code),
         writeModules(directory, modules),
-        ...loaded.map(async (collection) => {
-          await this.#saveCache(collection);
-        }),
+        this.#saveCaches(loaded, savedBodies),
       ]);
     }
 
@@ -779,6 +819,7 @@ class ContentBuilder {
     profile?.end(kept.length);
 
     return {
+      bodiesFile,
       code: () => code ?? contentModule(serialized),
       collections: serialized,
       errors,
@@ -808,6 +849,7 @@ class ContentBuilder {
 
     return {
       build: {
+        bodiesFile: () => undefined,
         code: () => code,
         collections: undefined,
         errors: [],
@@ -922,16 +964,14 @@ class ContentBuilder {
   }
 
   /** Dev and builds keep separate files, since `dev` can change what a transform returns. */
-  #cacheFile(name: string): string {
+  #cacheFolder(): string {
     const { dev, root } = this.#options;
 
-    return path.join(
-      root,
-      OUTPUT,
-      "cache",
-      dev ? "dev" : "build",
-      `${name}.json`
-    );
+    return path.join(root, OUTPUT, "cache", dev ? "dev" : "build");
+  }
+
+  #cacheFile(name: string): string {
+    return path.join(this.#cacheFolder(), `${name}.json`);
   }
 
   /** The collection's cache: read from disk under `key` unless forced, in memory only without one, or none when it would never be reused. */
@@ -951,7 +991,12 @@ class ContentBuilder {
       cache =
         key === undefined || force
           ? Promise.resolve(new Map())
-          : readCache(this.#cacheFile(name), { collection: name, key, root });
+          : readCache(this.#cacheFile(name), {
+              collection: name,
+              key,
+              root,
+              store: this.#store,
+            });
 
       this.#caches.set(name, cache);
     }
@@ -959,33 +1004,49 @@ class ContentBuilder {
     return await cache;
   }
 
-  async #saveCache({
-    cache,
-    cacheChanged,
-    name,
-    saved,
-  }: {
-    cache: EntryCache | undefined;
-    cacheChanged: boolean;
-    name: string;
-    saved: string | undefined;
-  }): Promise<void> {
-    if (saved !== undefined && cache !== undefined && cacheChanged) {
-      await writeCache(this.#cacheFile(name), {
-        cache,
-        collection: name,
-        key: saved,
-      });
-    }
+  async #saveCaches(
+    loaded: readonly {
+      cache: EntryCache | undefined;
+      cacheChanged: boolean;
+      name: string;
+      saved: string | undefined;
+    }[],
+    bodiesFile: string | undefined
+  ): Promise<void> {
+    // Any saved cache can point into one, since another dev server can have written it.
+    const stopped = this.#store?.stoppedFolders() ?? [];
+
+    await Promise.all(
+      loaded.map(async ({ cache, cacheChanged, name, saved }) => {
+        if (
+          saved !== undefined &&
+          cache !== undefined &&
+          (cacheChanged ||
+            stopped.length > 0 ||
+            this.#savedBodies.get(name) !== bodiesFile)
+        ) {
+          this.#savedBodies.set(name, bodiesFile);
+
+          await writeCache(this.#cacheFile(name), {
+            bodiesFile,
+            cache,
+            collection: name,
+            key: saved,
+          });
+        }
+      })
+    );
+
+    removeFolders(stopped);
   }
 
-  async #writeContent(
+  #writeContent(
     collections: readonly ModuleCollection[],
     code: string | undefined
-  ): Promise<void> {
+  ): void {
     const written = this.#writtenContent;
 
-    await writeContent(
+    writeContent(
       path.join(this.#options.root, OUTPUT),
       () => (code === undefined ? contentPieces(collections) : [code]),
       {

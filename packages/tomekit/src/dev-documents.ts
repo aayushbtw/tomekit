@@ -4,7 +4,10 @@ import path from "node:path";
 
 import { replaceFileSync } from "./generate";
 import type { ModuleCollection } from "./generate";
-import { isJsonList, restoreDatesArguments } from "./serialize";
+import { devDocumentsJson, isJsonList } from "./serialize";
+
+/** Folders of closed dev servers, whose process still runs. */
+const closedFolders = new Set<string>();
 
 function isRunning(pid: number): boolean {
   try {
@@ -21,18 +24,26 @@ function isRunning(pid: number): boolean {
   }
 }
 
-function removeStoppedFolders(directory: string) {
+function stoppedFolders(directory: string): string[] {
   const names = existsSync(directory) ? readdirSync(directory) : [];
 
-  for (const name of names) {
+  return names.flatMap((name) => {
     const pid = /^(?<pid>\d+)-[\da-f-]+$/u.exec(name)?.groups?.pid;
+    const folder = path.join(directory, name);
 
-    if (pid !== undefined && !isRunning(Number(pid))) {
-      try {
-        rmSync(path.join(directory, name), { force: true, recursive: true });
-      } catch {
-        // Another process that starts now can be removing it too.
-      }
+    return pid !== undefined &&
+      (closedFolders.has(folder) || !isRunning(Number(pid)))
+      ? [folder]
+      : [];
+  });
+}
+
+function removeFolders(folders: readonly string[]) {
+  for (const folder of folders) {
+    try {
+      rmSync(folder, { force: true, recursive: true });
+    } catch {
+      // Another process that starts now can be removing it too.
     }
   }
 }
@@ -43,10 +54,11 @@ function removeStoppedFolders(directory: string) {
  */
 function writeDevDocuments(
   folder: string,
-  collections: readonly ModuleCollection[]
+  collections: readonly ModuleCollection[],
+  bodiesFile: string | undefined
 ): ReadonlyMap<string, string> {
   if (!existsSync(folder)) {
-    removeStoppedFolders(path.dirname(folder));
+    removeFolders(stoppedFolders(path.dirname(folder)));
   }
 
   const files = new Map<string, string>();
@@ -57,7 +69,7 @@ function writeDevDocuments(
       const id = hash("sha1", name, "hex").slice(0, 12);
       const file = path.join(folder, `${name}.${id}.json`);
 
-      replaceFileSync(file, restoreDatesArguments(serialized));
+      replaceFileSync(file, devDocumentsJson(serialized, bodiesFile));
       files.set(name, file);
     }
   }
@@ -65,4 +77,4 @@ function writeDevDocuments(
   return files;
 }
 
-export { writeDevDocuments };
+export { closedFolders, removeFolders, stoppedFolders, writeDevDocuments };
