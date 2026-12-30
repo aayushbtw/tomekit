@@ -9,8 +9,9 @@ import type { Glob } from "./directory";
 import {
   assertTransformResult,
   buildDocument,
-  documentMetadata,
+  documentContents,
 } from "./document";
+import type { DocumentContents } from "./document";
 import {
   ContentError,
   MissingFileError,
@@ -36,8 +37,7 @@ import { isLocated, isSlug, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
 import type { Profile } from "./profile";
-import { serialize, serializeDocument } from "./serialize";
-import type { SerializedDocument } from "./serialize";
+import { serialize } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
 import type { ValidateResult } from "./validate";
@@ -57,16 +57,6 @@ type FileRead =
 
 /** What one build hashed again, by path, part and stats, so a file many documents read is read once. */
 type FileHashes = Map<string, Promise<FileRead | undefined>>;
-
-type JsonDocument = Extract<SerializedDocument, { json: string }>;
-
-type DocumentContents =
-  | { metadata: ContentValue; serialized: JsonDocument }
-  | {
-      metadata: ContentValue;
-      serialized: Exclude<SerializedDocument, JsonDocument>;
-      value: ContentValue;
-    };
 
 type TransformedDocument = DocumentContents & {
   /** The file the body points at, relative to the root, when the body is a module. */
@@ -549,15 +539,6 @@ function duplicateSlug(
   );
 }
 
-function documentContents(document: ContentValue): DocumentContents {
-  const metadata = documentMetadata(document);
-  const serialized = serializeDocument(document);
-
-  return "json" in serialized
-    ? { metadata, serialized }
-    : { metadata, serialized, value: document };
-}
-
 /** Runs `transform` on a source and builds its document. Throws what `transform` threw, or why its result can't be used. */
 async function transformSource(
   name: string,
@@ -1014,7 +995,6 @@ export {
   type BuiltDocument,
   type CachedEntry,
   type CollectionResult,
-  documentContents,
   type EntryCache,
   type FileHashes,
   type FileRead,
@@ -1024,7 +1004,6 @@ export {
   isFileRead,
   isFileStat,
   isUnchanged,
-  type JsonDocument,
   loadCollection,
   type SkippedDocument,
   type WatchGroup,

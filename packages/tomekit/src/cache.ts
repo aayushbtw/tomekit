@@ -2,19 +2,19 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { documentContents, isFile, isFileRead } from "./collection";
+import { isFile, isFileRead } from "./collection";
 import type {
   BuiltDocument,
   CachedEntry,
   EntryCache,
   FileRead,
-  JsonDocument,
   SkippedDocument,
 } from "./collection";
-import { documentMetadata } from "./document";
+import { documentContents, documentMetadata } from "./document";
 import { replaceFile } from "./generate";
 import { imagePathOf, isImage, withImagePath } from "./image";
 import { isBoolean, isNumber, isObject, isPrimitive, isString } from "./kind";
+import type { DateAt } from "./serialize";
 import {
   assertContentValue,
   isFields,
@@ -50,8 +50,6 @@ interface EncodedFields {
 
 /** A tag, then the items it needs. */
 type EncodedList = readonly Encoded[];
-
-type DateAt = Extract<JsonDocument, { dates: unknown }>["dates"][number];
 
 /** One document in a cache file. */
 interface CacheRecord {
@@ -430,12 +428,13 @@ function childOf(parent: ContentValue, key: string): ContentValue {
     : undefined;
 }
 
-function restoreDate(document: ContentValue, { at, time }: DateAt): void {
+/** Puts a Date back into a document, or returns `false` when the document has no such place. */
+function restoreDate(document: ContentValue, { at, time }: DateAt): boolean {
   const keys: unknown = JSON.parse(`[${at}]`);
 
   // `at` is written into the generated module as it is, so it must be exactly these keys.
   if (!isDateKeys(keys) || JSON.stringify(keys) !== `[${at}]`) {
-    throw new TypeError("a cached Date has malformed keys");
+    return false;
   }
 
   const [parents, key] = keys;
@@ -446,13 +445,18 @@ function restoreDate(document: ContentValue, { at, time }: DateAt): void {
   }
 
   if (!isObject(parent) || !Object.hasOwn(parent, key)) {
-    throw new TypeError("a cached Date has keys its document does not");
+    return false;
   }
 
   Object.assign(parent, { [key]: new Date(time ?? Number.NaN) });
+
+  return true;
 }
 
-function documentOf(record: CacheRecord): BuiltDocument | SkippedDocument {
+/** The document a record holds, or `undefined` when its Dates are broken. */
+function documentOf(
+  record: CacheRecord
+): BuiltDocument | SkippedDocument | undefined {
   const {
     dates,
     file,
@@ -475,7 +479,9 @@ function documentOf(record: CacheRecord): BuiltDocument | SkippedDocument {
     assertContentValue(document);
 
     for (const date of dates ?? []) {
-      restoreDate(document, date);
+      if (!restoreDate(document, date)) {
+        return undefined;
+      }
     }
 
     return {
@@ -616,14 +622,23 @@ async function readCache(
       )
     );
 
-    return new Map(
-      parsed.entries
-        .filter((_, index) => present[index] === true)
-        .map((record) => [
-          record.slug,
-          { document: documentOf(record), hash: record.hash },
-        ])
-    );
+    const cache: EntryCache = new Map();
+
+    for (const [index, record] of parsed.entries.entries()) {
+      if (present[index] !== true) {
+        continue;
+      }
+
+      const document = documentOf(record);
+
+      if (document === undefined) {
+        return new Map();
+      }
+
+      cache.set(record.slug, { document, hash: record.hash });
+    }
+
+    return cache;
   } catch {
     return new Map();
   }

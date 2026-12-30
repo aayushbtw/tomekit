@@ -4,8 +4,8 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readCache, writeCache } from "../src/cache";
-import { documentContents } from "../src/collection";
 import type { BuiltDocument, FileRead } from "../src/collection";
+import { documentContents } from "../src/document";
 import { imageOf } from "../src/image";
 import type { ContentFields, ContentValue } from "../src/value";
 import { createProject, png } from "./project";

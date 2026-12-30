@@ -11,8 +11,20 @@ import type { Source, TransformResult } from "./index";
 import { isFileModule, moduleSourceOf } from "./module";
 import type { FileModule } from "./module";
 import type { Locate } from "./parse";
+import { serializeDocument } from "./serialize";
+import type { SerializedDocument } from "./serialize";
 import { assertContentValue, isFields, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
+
+type JsonDocument = Extract<SerializedDocument, { json: string }>;
+
+type DocumentContents =
+  | { metadata: ContentValue; serialized: JsonDocument }
+  | {
+      metadata: ContentValue;
+      serialized: Exclude<SerializedDocument, JsonDocument>;
+      value: ContentValue;
+    };
 
 const RESULT_FIELDS = new Set(["body", "metadata"]);
 
@@ -130,6 +142,15 @@ function documentMetadata(document: ContentValue): ContentValue {
   return isFields(document) ? document.metadata : undefined;
 }
 
+function documentContents(document: ContentValue): DocumentContents {
+  const metadata = documentMetadata(document);
+  const serialized = serializeDocument(document);
+
+  return "json" in serialized
+    ? { metadata, serialized }
+    : { metadata, serialized, value: document };
+}
+
 interface LoadedDocument {
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
@@ -146,6 +167,8 @@ interface LoadedCollection {
 export {
   assertTransformResult,
   buildDocument,
+  documentContents,
+  type DocumentContents,
   documentMetadata,
   type LoadedCollection,
   type LoadedDocument,
