@@ -1,17 +1,29 @@
-import { readFile, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
-import { build, createLogger, createServer } from "vite";
+import {
+  build,
+  createLogger,
+  createServer,
+  createServerHotChannel,
+  createServerModuleRunner,
+  DevEnvironment,
+  isRunnableDevEnvironment,
+} from "vite";
 import type {
   BuildOptions,
   HotPayload,
   Plugin,
   ServerOptions,
+  UserConfig,
   ViteDevServer,
 } from "vite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { isObject } from "../src/kind";
 import { tomekit } from "../src/vite";
 import { createProject, png, SOURCE } from "./project";
 
@@ -105,6 +117,27 @@ const IMAGE_FILES = {
   "tomekit.config.ts": imageConfig,
 };
 
+const kindsConfig = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+const collection = (folder, transform) => ({
+  loader: directory(folder),
+  schema: z.object({ date: z.coerce.date(), title: z.string() }),
+  transform,
+});
+
+export default defineConfig({
+  collections: {
+    links: collection("content/posts", ({ metadata }) => ({
+      metadata: { ...metadata, url: new URL("https://example.com") },
+    })),
+    Posts: collection("content/notes"),
+    posts: collection("content/posts"),
+  },
+});
+`;
+
 interface BuildOnceOptions extends Pick<
   BuildOptions,
   "assetsInlineLimit" | "ssr"
@@ -171,6 +204,7 @@ interface Posts {
 
 interface Collections {
   get: (name: string) => Posts | undefined;
+  names: () => readonly string[];
 }
 
 declare global {
@@ -195,6 +229,44 @@ async function loadCollections(dev: ViteDevServer) {
   }
 
   return module.collections;
+}
+
+function documentsOf({ get, names }: Collections) {
+  return Object.fromEntries(
+    names().map((name) => [name, get(name)?.documents()])
+  );
+}
+
+async function importWritten(root: string) {
+  const file = pathToFileURL(path.join(root, ".tomekit", "content.js"));
+  file.searchParams.set("t", String(performance.now()));
+
+  const module: unknown = await import(
+    /* @vite-ignore */
+    file.href
+  );
+
+  if (!isObject(module) || !hasCollections(module)) {
+    throw new Error(".tomekit/content.js has no collections export");
+  }
+
+  return module.collections;
+}
+
+/** What a page shows when the module runner evaluates its modules again, while Vite still caches their code. */
+async function reloadedTitle(dev: ViteDevServer) {
+  const { ssr } = dev.environments;
+
+  if (!isRunnableDevEnvironment(ssr)) {
+    throw new TypeError("the ssr environment can't run modules");
+  }
+
+  ssr.runner.clearCache();
+  const module: LoadedModule = await ssr.runner.import("/src/read.ts");
+
+  return hasCollections(module)
+    ? module.collections.get("posts")?.get("hello")?.metadata.title
+    : undefined;
 }
 
 async function loadPosts(dev: ViteDevServer) {
@@ -270,6 +342,21 @@ async function start(
   return { messages, project, server };
 }
 
+async function serve(options: UserConfig) {
+  const server = await createServer({
+    configFile: false,
+    logLevel: "silent",
+    server: { hmr: false, middlewareMode: true, watch: null },
+    ...options,
+  });
+
+  onTestFinished(async () => {
+    await server.close();
+  });
+
+  return server;
+}
+
 /** The file watchers that keep this process from exiting. */
 function openWatchers() {
   return process
@@ -321,6 +408,242 @@ describe("tomekit()", () => {
     ]);
     expect(posts.get("hello")?.metadata.date).toBeInstanceOf(Date);
     expect(globalThis.tomekitDev).toBe(true);
+  });
+
+  it("serves the same documents in dev as a build does", async () => {
+    const { project, server: dev } = await start({
+      "content/notes/hello.md": LATER,
+      "content/posts/hello.md": `${HELLO}\n— 'quoted' "text" \\n \${x} \u2028 👋 </script>\n`,
+      "content/posts/later.md": LATER,
+      "tomekit.config.ts": kindsConfig,
+    });
+
+    const served = documentsOf(await loadCollections(dev));
+
+    await build({
+      build: { outDir: "out", ssr: "src/read.ts" },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [tomekit()],
+      root: project.root,
+    });
+
+    const built = documentsOf(await importWritten(project.root));
+
+    expect(served).toStrictEqual(built);
+    expect(served.Posts?.map((post) => post.metadata.title)).toStrictEqual([
+      "Later",
+    ]);
+  });
+
+  it("serves a collection the config adds and drops one it removes", async () => {
+    const { project, server: dev } = await start({
+      "content/notes/note.md": HELLO,
+      "content/posts/hello.md": HELLO,
+    });
+
+    async function titlesAfter(edited: string) {
+      await project.write({ "tomekit.config.ts": edited });
+      const documents = documentsOf(await loadCollections(dev));
+
+      return Object.entries(documents).map(([name, posts]) => [
+        name,
+        posts?.map((post) => post.metadata.title),
+      ]);
+    }
+
+    const notes = config
+      .replace("posts:", "notes:")
+      .replace("content/posts", "content/notes");
+
+    await loadPosts(dev);
+
+    await expect
+      .poll(async () => await titlesAfter(kindsConfig))
+      .toStrictEqual([
+        ["links", ["Hello"]],
+        ["Posts", ["Hello"]],
+        ["posts", ["Hello"]],
+      ]);
+    await expect
+      .poll(async () => await titlesAfter(notes))
+      .toStrictEqual([["notes", ["Hello"]]]);
+  });
+
+  it("writes the documents it serves after an edit to .tomekit/content.js", async () => {
+    const { project, server: dev } = await start({
+      "content/posts/hello.md": HELLO,
+    });
+
+    await loadPosts(dev);
+
+    for (const [source, title] of [
+      [LATER, "Later"],
+      [HELLO, "Hello"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- One edit after the other.
+      await expect
+        .poll(async () => {
+          await project.write({ "content/posts/hello.md": source });
+          const posts = await loadPosts(dev);
+
+          return posts.get("hello")?.metadata.title;
+        })
+        .toBe(title);
+
+      // oxlint-disable-next-line no-await-in-loop -- Before the next edit.
+      const written = await importWritten(project.root);
+
+      expect(written.get("posts")?.get("hello")?.metadata.title).toBe(title);
+    }
+  });
+
+  it.each([
+    ["in the Vite root", "."],
+    ["outside the Vite root", "app"],
+  ])(
+    "keeps serving documents after .tomekit %s is deleted",
+    async (_, viteRoot) => {
+      const { root } = await createProject({
+        // From an earlier run, since Vite's watcher treats a missing folder differently.
+        ".tomekit/content.js": "",
+        "content/posts/hello.md": HELLO,
+        "tomekit.config.ts": config,
+        [path.join(viteRoot, "src/read.ts")]:
+          'export { collections } from "tomekit/content";\n',
+      });
+
+      const dev = await serve({
+        plugins: [tomekit({ root: path.relative(viteRoot, ".") })],
+        root: path.join(root, viteRoot),
+        server: { hmr: false, middlewareMode: true },
+      });
+
+      const output = path.join(root, ".tomekit");
+
+      await expect(reloadedTitle(dev)).resolves.toBe("Hello");
+
+      // Twice, since a watcher can lose a folder that was deleted once.
+      for (const _round of [1, 2]) {
+        // Vite reports a deleted file only once its watcher has seen it.
+        // oxlint-disable-next-line no-await-in-loop -- One deletion after the other.
+        await expect
+          .poll(() =>
+            Object.entries(dev.watcher.getWatched()).flatMap(
+              ([folder, files]) =>
+                path.dirname(folder) === path.join(output, "dev") ? files : []
+            )
+          )
+          .toHaveLength(1);
+
+        // oxlint-disable-next-line no-await-in-loop -- One deletion after the other.
+        await rm(output, { recursive: true });
+
+        // oxlint-disable-next-line no-await-in-loop -- Before the next deletion.
+        await expect
+          .poll(async () => await reloadedTitle(dev).catch(() => null))
+          .toBe("Hello");
+      }
+    }
+  );
+
+  it("keeps the documents of two plugins on one root apart", async () => {
+    const { root } = await createProject({
+      "content/notes/hello.md": LATER,
+      "content/posts/hello.md": HELLO,
+      "notes.config.ts": config.replace("content/posts", "content/notes"),
+      "src/read.ts": 'export { collections } from "tomekit/content";\n',
+      "tomekit.config.ts": config,
+    });
+
+    const posts = await serve({ plugins: [tomekit()], root });
+
+    const notes = await serve({
+      plugins: [tomekit({ config: "notes.config.ts" })],
+      root,
+    });
+
+    await expect(reloadedTitle(posts)).resolves.toBe("Hello");
+    await expect(reloadedTitle(notes)).resolves.toBe("Later");
+    await expect(reloadedTitle(posts)).resolves.toBe("Hello");
+  });
+
+  it("deletes the documents of processes that stopped, and no others", async () => {
+    const stopped = spawnSync(process.execPath, ["--version"]).pid;
+
+    const { project, server: dev } = await start({
+      [`.tomekit/dev/${process.ppid}-1/posts.json`]: "",
+      [`.tomekit/dev/${stopped}-1/posts.json`]: "",
+      "content/posts/hello.md": HELLO,
+    });
+
+    await loadPosts(dev);
+
+    const folders = await readdir(path.join(project.root, ".tomekit", "dev"));
+
+    expect(folders).toContain(`${process.ppid}-1`);
+    expect(folders).not.toContain(`${stopped}-1`);
+  });
+
+  it("gives server code a module without imports, so a test that mocks node:fs still gets documents", async () => {
+    const { server: dev } = await start({ "content/posts/hello.md": HELLO });
+
+    const result =
+      await dev.environments.ssr.transformRequest("tomekit/content");
+
+    expect(result?.deps).toStrictEqual([]);
+  });
+
+  it.each<[string, string, UserConfig]>([
+    [
+      "an environment that runs outside Node",
+      "worker",
+      {
+        environments: {
+          worker: {
+            consumer: "server",
+            dev: {
+              createEnvironment: (name, resolved) =>
+                new DevEnvironment(name, resolved, {
+                  hot: false,
+                  transport: createServerHotChannel(),
+                }),
+            },
+          },
+        },
+      },
+    ],
+    [
+      "SSR that targets a web worker, as @cloudflare/vitest-pool-workers sets",
+      "ssr",
+      { ssr: { target: "webworker" } },
+    ],
+  ])("gives %s a module that reads no files", async (_, name, options) => {
+    const { root } = await createProject({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": config,
+    });
+
+    const dev = await serve({ ...options, plugins: [tomekit()], root });
+    const environment = dev.environments[name];
+
+    if (environment === undefined) {
+      throw new Error(`no ${name} environment`);
+    }
+
+    await environment.transformRequest("tomekit/content");
+    await rm(path.join(root, ".tomekit"), { recursive: true });
+
+    const runner = createServerModuleRunner(environment, { hmr: false });
+    const module: LoadedModule = await runner.import("tomekit/content");
+
+    if (!hasCollections(module)) {
+      throw new Error("tomekit/content has no collections export");
+    }
+
+    expect(
+      module.collections.get("posts")?.get("hello")?.metadata.date
+    ).toStrictEqual(new Date("2026-03-27"));
   });
 
   it("serves tomekit/content in dev SSR when tomekit is installed in node_modules", async () => {

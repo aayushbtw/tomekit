@@ -72,6 +72,8 @@ The bundler puts each body in its own chunk, so a page loads only the bodies it 
 - `valueModule` can only be the body. Anywhere else, the build fails.
 - The module is at `.tomekit/modules/<collection>/<slug>.<hash>.js`. When a document is removed, renamed or skipped, the next build deletes its module.
 
+In dev, server code that runs in Node reads documents from JSON files in `.tomekit/dev`, so many or long posts cost little memory and time. A collection still goes through Vite when one of its documents holds an image or something else JSON can't, eg a `Map`, or when the code runs outside Node, eg in `workerd`.
+
 ## Headings
 
 `transform` can return `metadata` too, eg the headings for a table of contents, collected from the same parse:

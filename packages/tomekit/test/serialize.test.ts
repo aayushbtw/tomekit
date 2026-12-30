@@ -120,8 +120,8 @@ describe(serialize, () => {
   it("emits a list of JSON values as one JSON.parse, and a mixed list item by item", async () => {
     const plain = [{ slug: "a" }, { slug: "b" }];
     const mixed = [{ slug: "a" }, { at: new Date(0) }];
-    const plainSource = listSource(plain.map(serialize));
-    const mixedSource = listSource(mixed.map(serialize));
+    const plainSource = [...listSource(plain.map(serialize))].join("");
+    const mixedSource = [...listSource(mixed.map(serialize))].join("");
 
     expect(plainSource.match(/JSON\.parse/gu)).toHaveLength(1);
     await expect(evaluate(plainSource)).resolves.toStrictEqual(plain);

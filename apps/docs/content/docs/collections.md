@@ -5,7 +5,7 @@ section: Guide
 order: 2
 ---
 
-A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`. It uses ASCII letters, digits and `_`, and starts with a letter. It can't be `collections`, a word JavaScript reserves, eg `default`, or a global the generated module uses: `Date`, `Infinity`, `JSON`, `Map`, `NaN`, `Object`, `RegExp`, `Set`, `URL` or `undefined`.
+A collection is a named set of documents: `posts`, `authors`, `docs`. Everything in it comes from one `loader`, which says where its entries come from, and passes one `schema`, which validates each entry's metadata. The name you give it in `defineConfig` is the name you import it by, `import { posts } from "tomekit/content"`. It uses ASCII letters, digits and `_`, and starts with a letter. It can't be `collections`, a word JavaScript reserves, eg `default`, or a global the generated module uses: `Date`, `Infinity`, `JSON`, `Map`, `NaN`, `Object`, `RegExp`, `Set`, `URL`, `globalThis` or `undefined`.
 
 A document is one validated entry. Every document in every collection has the same four fields, and only their types differ:
 

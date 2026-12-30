@@ -1,4 +1,14 @@
-import { randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -6,8 +16,10 @@ import { createImportModule } from "./import-module";
 import { createCollection, createCollections, restoreDates } from "./query";
 import {
   importNameOf,
+  isJsonList,
   listSource,
   PURE,
+  restoreDatesArguments,
   serialize,
   sourceOf,
 } from "./serialize";
@@ -123,31 +135,110 @@ function imageImports(images: readonly string[], directory: string): string {
     .join("");
 }
 
-/** One export per collection, so a bundle keeps only the collections it imports. */
-function contentModule(collections: readonly ModuleCollection[]): string {
-  const exports = collections.map(
-    ({ name, serialized }) =>
-      `export const ${name} = ${PURE}_createCollection(${listSource(serialized)});`
-  );
-
+function* contentPieces(
+  collections: readonly ModuleCollection[],
+  files: ReadonlyMap<string, string> = new Map()
+): Generator<string> {
   const names = collections.map(({ name }) => name).join(",");
 
-  const hasDates = collections.some(({ serialized }) =>
-    serialized.some((item) => "dates" in item)
-  );
+  const restores =
+    files.size > 0 ||
+    collections.some(({ serialized }) =>
+      serialized.some((item) => "dates" in item)
+    );
 
-  const restore = hasDates
-    ? `const _restoreDates = ${restoreDates.toString()};\n`
-    : "";
+  // Not an import, which a `vi.mock("node:fs")` in a user's test would replace.
+  const read =
+    files.size > 0
+      ? 'const { readFileSync: _readFileSync } = globalThis.process.getBuiltinModule("node:fs");\n'
+      : "";
 
   // The runtime is inlined, so the file imports nothing but images and runs wherever it is copied or cached.
   // Aliased with "_", which no collection name starts with, so a collection can't shadow it.
-  return `${HEADER}
-${imageImports(imagesOf(collections), OUTPUT)}const _createCollection = ${createCollection.toString()};
+  yield `${HEADER}
+${imageImports(imagesOf(collections), OUTPUT)}${read}const _createCollection = ${createCollection.toString()};
 const _createCollections = ${createCollections.toString()};
-${restore}${exports.join("\n")}
-export const collections = ${PURE}_createCollections({${names}});
 `;
+
+  if (restores) {
+    yield `const _restoreDates = ${restoreDates.toString()};\n`;
+  }
+
+  for (const { name, serialized } of collections) {
+    const file = files.get(name);
+
+    yield `export const ${name} = ${PURE}_createCollection(`;
+
+    if (file === undefined) {
+      yield* listSource(serialized);
+    } else {
+      yield `_restoreDates(...JSON.parse(_readFileSync(${JSON.stringify(file)}, "utf-8")))`;
+    }
+
+    yield ");\n";
+  }
+
+  yield `export const collections = ${PURE}_createCollections({${names}});\n`;
+}
+
+function contentModule(collections: readonly ModuleCollection[]): string {
+  return [...contentPieces(collections)].join("");
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (error) {
+    // Any other error, eg `EPERM`, means the process exists.
+    return !(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    );
+  }
+}
+
+function removeStoppedFolders(directory: string) {
+  const names = existsSync(directory) ? readdirSync(directory) : [];
+
+  for (const name of names) {
+    const pid = /^(?<pid>\d+)-\d+$/u.exec(name)?.groups?.pid;
+
+    if (pid !== undefined && !isRunning(Number(pid))) {
+      try {
+        rmSync(path.join(directory, name), { force: true, recursive: true });
+      } catch {
+        // Another process that starts now can be removing it too.
+      }
+    }
+  }
+}
+
+/** Documents go in JSON files because, as source text, they cost Vite and V8 many times their size in memory. */
+function devContentModule(
+  folder: string,
+  collections: readonly ModuleCollection[]
+): string {
+  if (!existsSync(folder)) {
+    removeStoppedFolders(path.dirname(folder));
+  }
+
+  const files = new Map<string, string>();
+
+  for (const { name, serialized } of collections) {
+    if (isJsonList(serialized)) {
+      // The hash keeps names apart that differ only in case on a case-insensitive file system.
+      const id = hash("sha1", name, "hex").slice(0, 12);
+      const file = path.join(folder, `${name}.${id}.json`);
+
+      replaceFileSync(file, restoreDatesArguments(serialized));
+      files.set(name, file);
+    }
+  }
+
+  return [...contentPieces(collections, files)].join("");
 }
 
 /**
@@ -200,6 +291,39 @@ async function replaceFile(file: string, text: string): Promise<void> {
   }
 }
 
+const TEXT_BATCH_LENGTH = 65_536;
+
+/** Synchronous, so an older build's text never replaces a newer one's. */
+function replaceFileSync(file: string, pieces: Iterable<string>): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${randomUUID()}.tmp`;
+
+  try {
+    const descriptor = openSync(temporary, "w");
+
+    try {
+      let batch = "";
+
+      for (const piece of pieces) {
+        batch += piece;
+
+        if (batch.length >= TEXT_BATCH_LENGTH) {
+          writeFileSync(descriptor, batch);
+          batch = "";
+        }
+      }
+
+      writeFileSync(descriptor, batch);
+    } finally {
+      closeSync(descriptor);
+    }
+
+    renameSync(temporary, file);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
 /** Writes `text` only when it differs from the file, through a temporary file, so a reader never sees half of it. Returns whether it wrote. */
 async function writeChanged(file: string, text: string): Promise<boolean> {
   const current = await readFile(file, "utf-8").catch(() => null);
@@ -211,6 +335,46 @@ async function writeChanged(file: string, text: string): Promise<boolean> {
   await replaceFile(file, text);
 
   return true;
+}
+
+async function hasText(
+  file: string,
+  pieces: Iterable<string>
+): Promise<boolean> {
+  const current = await readFile(file).catch(() => null);
+
+  if (current === null) {
+    return false;
+  }
+
+  let offset = 0;
+
+  for (const piece of pieces) {
+    const bytes = Buffer.from(piece);
+    const end = offset + bytes.length;
+
+    if (!current.subarray(offset, end).equals(bytes)) {
+      return false;
+    }
+
+    offset = end;
+  }
+
+  return offset === current.length;
+}
+
+async function writeContent(
+  directory: string,
+  pieces: () => Iterable<string>,
+  { knownToDiffer }: { knownToDiffer: boolean }
+): Promise<void> {
+  const file = path.join(directory, "content.js");
+
+  if (!knownToDiffer && (await hasText(file, pieces()))) {
+    return;
+  }
+
+  replaceFileSync(file, pieces());
 }
 
 /** Unchanged types are left alone, so TypeScript does not reload for nothing. */
@@ -240,13 +404,17 @@ async function writeModules(
 
 export {
   contentModule,
+  contentPieces,
+  devContentModule,
   GENERATED_MODULES,
   imagesOf,
+  type ModuleCollection,
   modulesModule,
   OUTPUT,
   replaceFile,
   valueModuleSource,
   writeChanged,
+  writeContent,
   writeModules,
   writeTypes,
 };
