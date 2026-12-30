@@ -4,6 +4,10 @@ import path from "node:path";
 
 import { onTestFinished } from "vite-plus/test";
 
+import type { BuiltDocument } from "../src/collection";
+import { assertContentValue } from "../src/value";
+import type { ContentValue } from "../src/value";
+
 const TMP = path.join(import.meta.dirname, ".tmp");
 
 async function writeFiles(
@@ -37,6 +41,19 @@ async function createProject(files: Record<string, string | Uint8Array>) {
       await writeFiles(root, more);
     },
   };
+}
+
+function outputs(documents: readonly BuiltDocument[]): ContentValue[] {
+  return documents.map((document) => {
+    if ("value" in document) {
+      return document.value;
+    }
+
+    const output: unknown = JSON.parse(document.serialized.json);
+    assertContentValue(output);
+
+    return output;
+  });
 }
 
 const SOURCE = path.join(import.meta.dirname, "..", "src", "index.ts");
@@ -122,4 +139,12 @@ function jpeg(width: number, height: number): Uint8Array {
   ]);
 }
 
-export { createProject, jpeg, png, pngWithPixels, SIDEWAYS_EXIF, SOURCE };
+export {
+  createProject,
+  jpeg,
+  outputs,
+  png,
+  pngWithPixels,
+  SIDEWAYS_EXIF,
+  SOURCE,
+};

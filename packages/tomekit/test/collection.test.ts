@@ -21,7 +21,7 @@ import type { CollectionConfig, Entry, Loader, LoadResult } from "../src/index";
 import { fileModule } from "../src/module";
 import { LOCATE } from "../src/parse";
 import type { LocatedEntry } from "../src/parse";
-import { createProject, jpeg, png, pngWithPixels } from "./project";
+import { createProject, jpeg, outputs, png, pngWithPixels } from "./project";
 
 const ROOT = "/project";
 
@@ -49,10 +49,6 @@ const hello: Entry = {
   metadata: { title: "Hello" },
   slug: "hello",
 };
-
-function outputs(documents: { output: unknown }[]) {
-  return documents.map((document) => document.output);
-}
 
 function messages(errors: readonly Error[]) {
   return errors.map((error) => error.message);
@@ -707,7 +703,7 @@ describe(loadCollection, () => {
       );
 
       return {
-        bodies: documents.map(({ output }) => output),
+        bodies: outputs(documents),
         cacheChanged,
         hashed: hashes.size,
         runs,

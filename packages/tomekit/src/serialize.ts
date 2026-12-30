@@ -249,6 +249,7 @@ function serializeDocument(document: ContentValue): SerializedDocument {
 }
 
 export {
+  type DateAt,
   importNameOf,
   listSource,
   PURE,
