@@ -31,9 +31,15 @@ interface RenderMarkdownOptions {
    *
    * @example
    * ```ts
-   * renderMarkdown(source.body, {
+   * // import { createHighlighter } from "shiki";
+   * const highlighter = await createHighlighter({
+   *   langs: ["ts"],
+   *   themes: ["github-dark"],
+   * });
+   *
+   * renderMarkdown("```ts\nlet a = 1;\n```", {
    *   highlight: ({ code, language = "text" }) =>
-   *     shiki.codeToHtml(code, { lang: language, theme: "github-dark" }),
+   *     highlighter.codeToHtml(code, { lang: language, theme: "github-dark" }),
    * });
    * ```
    */
@@ -184,6 +190,10 @@ function headingId(text: string, taken: Map<string, number>): string {
     .toLowerCase()
     .replaceAll(NOT_IN_ID, "")
     .replaceAll(" ", "-");
+
+  if (!/[\p{Alphabetic}\p{Nd}]/u.test(base)) {
+    return "";
+  }
 
   let count = taken.get(base) ?? 0;
   let id = base;

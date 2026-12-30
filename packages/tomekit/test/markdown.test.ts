@@ -48,7 +48,7 @@ describe(renderMarkdown, () => {
 
   it("gives headings GitHub's ids, numbered per call", () => {
     const markdown =
-      "# Setup\n# Setup\n# Setup-1\n# Setup\n# Café `snake_case` & 日本語 v1.2\n# 🎉";
+      "# Setup\n# Setup\n# Setup-1\n# Setup\n# Café `snake_case` & 日本語 v1.2\n# 🎉\n# 🎉 🎉";
 
     const ids = [
       "setup",
@@ -57,12 +57,13 @@ describe(renderMarkdown, () => {
       "setup-2",
       "café-snake_case--日本語-v12",
       "",
+      "",
     ];
 
     expect(idsOf(markdown)).toStrictEqual(ids);
     expect(idsOf(markdown)).toStrictEqual(ids);
-    expect(htmlOf("# Setup\n# 🎉")).toBe(
-      '<h1 id="setup">Setup</h1>\n<h1>🎉</h1>\n'
+    expect(htmlOf("# Setup\n# 🎉\n# 🎉")).toBe(
+      '<h1 id="setup">Setup</h1>\n<h1>🎉</h1>\n<h1>🎉</h1>\n'
     );
   });
 

@@ -35,7 +35,7 @@ export default defineConfig({
 
 `renderMarkdown` returns `{ headings, html }`. `headings` lists each heading in document order as `{ id, level, text }` for a table of contents. A heading whose text has no letters or numbers gets an empty `id` and no `id` attribute in the HTML.
 
-Pass `highlight` to replace each code block with your own HTML, `<pre>` included. Without it, code is escaped inside `<pre><code>`. `highlight` receives `{ code, language, meta }` and is synchronous, so create a Shiki highlighter before `renderMarkdown` runs:
+Pass `highlight` to replace each code block with your own HTML, `<pre>` included. Without it, code is escaped inside `<pre><code>`. `highlight` receives `{ code, language, meta }` and is synchronous, so create a Shiki highlighter before `renderMarkdown` runs. List every language your posts use in `langs`, since Shiki throws on any other, which fails the post:
 
 ```ts title="tomekit.config.ts"
 import { createHighlighter } from "shiki";
@@ -71,7 +71,7 @@ export default defineConfig({
 
 ## Limits and other renderers
 
-Raw HTML and every link URL pass through unchanged, so render only Markdown you trust, or sanitize the HTML. `renderMarkdown` has no footnotes and no plugins.
+Raw HTML and every kind of link URL pass through, `javascript:` included, so render only Markdown you trust, or sanitize the HTML. `renderMarkdown` has no footnotes and no plugins.
 
 When you need those, use `marked`, `remark` or another renderer in `transform`:
 
