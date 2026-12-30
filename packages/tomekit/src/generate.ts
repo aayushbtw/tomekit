@@ -1,10 +1,8 @@
-import { hash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
-  existsSync,
   mkdirSync,
   openSync,
-  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -16,10 +14,8 @@ import { createImportModule } from "./import-module";
 import { createCollection, createCollections, restoreDates } from "./query";
 import {
   importNameOf,
-  isJsonList,
   listSource,
   PURE,
-  restoreDatesArguments,
   serialize,
   sourceOf,
 } from "./serialize";
@@ -181,63 +177,10 @@ const _createCollections = ${createCollections.toString()};
   yield `export const collections = ${PURE}_createCollections({${names}});\n`;
 }
 
-function contentModule(collections: readonly ModuleCollection[]): string {
-  return [...contentPieces(collections)].join("");
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-
-    return true;
-  } catch (error) {
-    // Any other error, eg `EPERM`, means the process exists.
-    return !(
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ESRCH"
-    );
-  }
-}
-
-function removeStoppedFolders(directory: string) {
-  const names = existsSync(directory) ? readdirSync(directory) : [];
-
-  for (const name of names) {
-    const pid = /^(?<pid>\d+)-\d+$/u.exec(name)?.groups?.pid;
-
-    if (pid !== undefined && !isRunning(Number(pid))) {
-      try {
-        rmSync(path.join(directory, name), { force: true, recursive: true });
-      } catch {
-        // Another process that starts now can be removing it too.
-      }
-    }
-  }
-}
-
-/** Documents go in JSON files because, as source text, they cost Vite and V8 many times their size in memory. */
-function devContentModule(
-  folder: string,
-  collections: readonly ModuleCollection[]
+function contentModule(
+  collections: readonly ModuleCollection[],
+  files?: ReadonlyMap<string, string>
 ): string {
-  if (!existsSync(folder)) {
-    removeStoppedFolders(path.dirname(folder));
-  }
-
-  const files = new Map<string, string>();
-
-  for (const { name, serialized } of collections) {
-    if (isJsonList(serialized)) {
-      // The hash keeps names apart that differ only in case on a case-insensitive file system.
-      const id = hash("sha1", name, "hex").slice(0, 12);
-      const file = path.join(folder, `${name}.${id}.json`);
-
-      replaceFileSync(file, restoreDatesArguments(serialized));
-      files.set(name, file);
-    }
-  }
-
   return [...contentPieces(collections, files)].join("");
 }
 
@@ -405,13 +348,13 @@ async function writeModules(
 export {
   contentModule,
   contentPieces,
-  devContentModule,
   GENERATED_MODULES,
   imagesOf,
   type ModuleCollection,
   modulesModule,
   OUTPUT,
   replaceFile,
+  replaceFileSync,
   valueModuleSource,
   writeChanged,
   writeContent,

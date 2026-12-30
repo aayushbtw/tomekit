@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -15,14 +16,13 @@ import type {
 import { ContentBuilder, MODULE_ID, MODULES_ID } from "./builder";
 import type { Build } from "./builder";
 import type { TomekitApi } from "./cached";
+import { writeDevDocuments } from "./dev-documents";
 import { BrokenContentError, PluginNotReadyError } from "./errors";
 import type { ContentError } from "./errors";
-import { devContentModule, OUTPUT } from "./generate";
+import { contentModule, OUTPUT } from "./generate";
 import { contains, FileWatcher } from "./watcher";
 
 const RESOLVED_ID = `\0${MODULE_ID}`;
-
-let instances = 0;
 
 function runsInNode(environment: Environment): boolean {
   return (
@@ -44,6 +44,13 @@ function invalidate(dev: ViteDevServer): DevEnvironment[] {
 
     return modules.length > 0;
   });
+}
+
+/** The part of Vitest's `VitestPluginContext` used here, so `vitest` isn't a dependency. Older versions have no `defineCacheKeyGenerator`. */
+interface VitestContext {
+  defineCacheKeyGenerator?: (
+    generator: (module: { id: string }) => false | undefined
+  ) => void;
 }
 
 /** Options for the {@link tomekit} Vite plugin. */
@@ -99,9 +106,8 @@ function tomekit({
   let watcher: FileWatcher | undefined;
   // One plugin instance can serve several dev servers, eg Nuxt's client and SSR ones, or the old and new one during a restart.
   const watchers = new WeakMap<object, FileWatcher>();
-  instances += 1;
   // Not shared, since another instance's config or mode can give other documents.
-  const instance = `${process.pid}-${instances}`;
+  const instance = `${process.pid}-${randomUUID()}`;
   // Each build is reported once, however many modules or environments await it.
   const reported = new WeakSet<Build>();
   let latest: Build | undefined;
@@ -314,7 +320,11 @@ function tomekit({
       watchers.set(dev.environments.client, watcher);
       // After someone deletes `.tomekit`, so the next import writes the documents again.
       dev.watcher.on("unlink", (file) => {
-        if (path.dirname(file) === documentsFolder()) {
+        // Not the temporary file each write renames away.
+        if (
+          path.dirname(file) === documentsFolder() &&
+          path.extname(file) === ".json"
+        ) {
           invalidate(dev);
         }
       });
@@ -340,6 +350,13 @@ function tomekit({
       });
     },
 
+    // Vitest keeps a module's code by its id until a file changes, so it would miss content edits and `invalidate`.
+    configureVitest({ defineCacheKeyGenerator }: VitestContext) {
+      defineCacheKeyGenerator?.(({ id }) =>
+        id === RESOLVED_ID ? false : undefined
+      );
+    },
+
     // Ahead of Vite's own resolver, which would otherwise find the stub that
     // `tomekit/content` ships for use without the plugin.
     enforce: "pre",
@@ -359,7 +376,10 @@ function tomekit({
 
       const code =
         build.collections !== undefined && runsInNode(this.environment)
-          ? devContentModule(documentsFolder(), build.collections)
+          ? contentModule(
+              build.collections,
+              writeDevDocuments(documentsFolder(), build.collections)
+            )
           : build.code();
 
       // No source map: generated data maps to nothing, and Vite would otherwise inline one as big as the module.

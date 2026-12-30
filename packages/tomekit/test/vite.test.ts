@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -21,7 +21,8 @@ import type {
   UserConfig,
   ViteDevServer,
 } from "vite";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { createVitest } from "vite-plus/test/node";
 
 import { isObject } from "../src/kind";
 import { tomekit } from "../src/vite";
@@ -547,7 +548,7 @@ describe("tomekit()", () => {
     }
   );
 
-  it("keeps the documents of two plugins on one root apart", async () => {
+  it("keeps the documents of two plugins on one root apart, even from two copies of tomekit", async () => {
     const { root } = await createProject({
       "content/notes/hello.md": LATER,
       "content/posts/hello.md": HELLO,
@@ -556,10 +557,16 @@ describe("tomekit()", () => {
       "tomekit.config.ts": config,
     });
 
-    const posts = await serve({ plugins: [tomekit()], root });
+    vi.resetModules();
+    // As in a worker thread, which loads its own copy in the same process.
+    const first = await import("../src/vite");
+    vi.resetModules();
+    const second = await import("../src/vite");
+
+    const posts = await serve({ plugins: [first.tomekit()], root });
 
     const notes = await serve({
-      plugins: [tomekit({ config: "notes.config.ts" })],
+      plugins: [second.tomekit({ config: "notes.config.ts" })],
       root,
     });
 
@@ -568,21 +575,28 @@ describe("tomekit()", () => {
     await expect(reloadedTitle(posts)).resolves.toBe("Hello");
   });
 
-  it("deletes the documents of processes that stopped, and no others", async () => {
-    const stopped = spawnSync(process.execPath, ["--version"]).pid;
-
+  it("doesn't write the documents again when another write's temporary file goes away", async () => {
     const { project, server: dev } = await start({
-      [`.tomekit/dev/${process.ppid}-1/posts.json`]: "",
-      [`.tomekit/dev/${stopped}-1/posts.json`]: "",
       "content/posts/hello.md": HELLO,
     });
 
     await loadPosts(dev);
 
-    const folders = await readdir(path.join(project.root, ".tomekit", "dev"));
+    const directory = path.join(project.root, ".tomekit", "dev");
 
-    expect(folders).toContain(`${process.ppid}-1`);
-    expect(folders).not.toContain(`${stopped}-1`);
+    const [file] = await readdir(directory, { recursive: true }).then((names) =>
+      names.filter((name) => name.endsWith(".json"))
+    );
+
+    const documents = path.join(directory, String(file));
+    const before = await stat(documents);
+
+    dev.watcher.emit("unlink", `${documents}.${randomUUID()}.tmp`);
+    await loadPosts(dev);
+
+    const after = await stat(documents);
+
+    expect(after.ino).toBe(before.ino);
   });
 
   it("gives server code a module without imports, so a test that mocks node:fs still gets documents", async () => {
@@ -1132,6 +1146,53 @@ describe("tomekit()", () => {
       .toContain(
         "tomekit.config.ts must export a config as its default export"
       );
+  });
+});
+
+describe("vitest --watch", () => {
+  it("reads content again after an edit and after .tomekit is deleted", async () => {
+    const project = await createProject({
+      "content/posts/hello.md": HELLO,
+      "test/title.test.ts": `
+import { posts } from "tomekit/content";
+import { it } from "vitest";
+
+it(posts.get("hello").metadata.title, () => {});
+`,
+      "tomekit.config.ts": config,
+    });
+
+    const runner = await createVitest(
+      { config: false, reporters: [{}], root: project.root, watch: true },
+      { plugins: [tomekit()] }
+    );
+
+    onTestFinished(async () => {
+      await runner.close();
+    });
+
+    async function titles() {
+      const { testModules } = await runner.rerunTestSpecifications(
+        await runner.globTestSpecifications()
+      );
+
+      return testModules.flatMap((module) => [
+        ...module.errors().map((error) => error.message),
+        ...[...module.children.allTests()].map((test) => test.name),
+      ]);
+    }
+
+    await runner.start();
+
+    await expect(titles()).resolves.toStrictEqual(["Hello"]);
+
+    await project.write({ "content/posts/hello.md": LATER });
+
+    await expect.poll(titles).toStrictEqual(["Later"]);
+
+    await rm(path.join(project.root, ".tomekit"), { recursive: true });
+
+    await expect.poll(titles).toStrictEqual(["Later"]);
   });
 });
 
