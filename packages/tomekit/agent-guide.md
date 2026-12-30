@@ -78,7 +78,7 @@ if (posts.has(params.slug)) posts.get(params.slug); // has narrows to a slug
   - TanStack Start: `createServerFn(...).handler(() => posts.get(slug))`, called from the route `loader`.
   - React Router: the route module's `loader`.
   - SolidStart: `query(async () => { "use server"; ... })`.
-- **Render Markdown in `transform`**, never in a page or request handler. It runs once per document at build time.
+- **Render Markdown in `transform`**, never in a page or request handler. It runs once per document at build time. `renderMarkdown(body, { highlight })` from `tomekit/markdown` returns `{ headings, html }` for GitHub Flavored Markdown, with nothing to install. `highlight` is synchronous and returns the whole code block's HTML. Raw HTML and URLs pass through, so sanitize text you don't trust. For plugins or footnotes, use another renderer.
 - **`transform` returns only `metadata` and/or `body`**; what it leaves out stays. Put derived values, eg `url` or `headings`, inside `metadata`.
 - **`transform` returns data only**: plain objects, arrays, strings, numbers, booleans, `null`, `Date`, `Map`, `Set`, `URL`, `RegExp`. Functions and class instances fail the build.
 - **Frontmatter images go through `image()`**: `transform: async ({ metadata }, { image }) => ({ metadata: { ...metadata, cover: await image(metadata.cover) } })` for `cover: ./cover.jpg`, a path relative to the document's file. It returns `ImageInfo`, `{ src, width, height, format }`, with `src` the URL to render; a missing or unreadable image fails the build. For an optional field, call it only when set. It doesn't resize, convert or make placeholders: use the app's image tool, eg `vite-imagetools`.
@@ -91,7 +91,7 @@ if (posts.has(params.slug)) posts.get(params.slug); // has narrows to a slug
 - **Never edit `.tomekit/`.** It is generated; deleting it is safe.
 
 ```ts
-import { marked } from "marked";
+import { renderMarkdown } from "tomekit/markdown";
 
 export default defineConfig({
   collections: {
@@ -110,7 +110,7 @@ export default defineConfig({
         metadata.draft && !dev
           ? skip("draft")
           : {
-              body: marked.parse(body, { async: false }),
+              body: renderMarkdown(body).html,
               metadata: { ...metadata, url: `/${collection}/${slug}` },
             },
     },

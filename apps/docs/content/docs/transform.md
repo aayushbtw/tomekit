@@ -12,7 +12,7 @@ order: 3
 `transform` receives the source, `{ slug, metadata, body, file }`, and returns a new `metadata` and/or `body`. Whatever it leaves out stays as it was, and the types of what it returns become the document's.
 
 ```ts title="tomekit.config.ts"
-import { marked } from "marked";
+import { renderMarkdown } from "tomekit/markdown";
 
 export default defineConfig({
   collections: {
@@ -20,7 +20,7 @@ export default defineConfig({
       loader: directory("content/posts"),
       schema: z.strictObject({ title: z.string() }),
       transform: ({ body, metadata, slug }, { collection }) => ({
-        body: marked.parse(body, { async: false }),
+        body: renderMarkdown(body).html,
         metadata: { ...metadata, url: `/${collection}/${slug}` },
       }),
     },
