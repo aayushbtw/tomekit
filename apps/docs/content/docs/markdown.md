@@ -29,7 +29,7 @@ export default defineConfig({
 
 `body` is then typed as `string`, and a page sets it as HTML, eg with `dangerouslySetInnerHTML` in React. The HTML can't hold your own components.
 
-`renderMarkdown` renders GitHub Flavored Markdown (tables, strikethrough, task lists and bare links) and adds GitHub-style `id` attributes to headings.
+`renderMarkdown` renders GitHub Flavored Markdown (tables, strikethrough, task lists and bare links) and adds GitHub-style `id` attributes to headings. A bare URL right after a letter, a colon or an HTML tag stays text, so put a space before it.
 
 ## Headings and highlighting
 

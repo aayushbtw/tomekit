@@ -144,7 +144,7 @@ async function build(root: string) {
   const { code, errors, images, warnings } = await builder.load();
 
   return {
-    code,
+    code: code(),
     errors: errors.map((error) => error.message),
     images,
     imported: globalThis.tomekitImports !== imports,

@@ -31,6 +31,8 @@ type SerializedDocument =
   | Serialized
   | { dates: readonly DateAt[]; json: string };
 
+type JsonDocument = Extract<SerializedDocument, { json: string }>;
+
 /** The name an image's import is bound to. From its path alone, so cached source stays valid; `_` is kept for generated names. */
 function importNameOf(image: string): string {
   return `_image_${hash("sha1", image, "hex").slice(0, 16)}`;
@@ -107,27 +109,24 @@ function isJson(
   );
 }
 
-// Single quotes, so the JSON's many `"` need no escaping.
-function quoted(json: string): string {
-  return `'${json.replaceAll(/['\\]/gu, "\\$&")}'`;
+function escapedForSingleQuotes(json: string): string {
+  return json.replaceAll(/['\\]/gu, "\\$&");
 }
 
 /** JavaScript source for one serialized value. `JSON.parse` of a string loads about twice as fast in V8 as the same object literal. */
 function sourceOf(serialized: Serialized): string {
   return "json" in serialized
-    ? `${PURE}JSON.parse(${quoted(serialized.json)})`
+    ? `${PURE}JSON.parse('${escapedForSingleQuotes(serialized.json)}')`
     : serialized.source;
 }
 
-/** JavaScript source for an array of documents: one `JSON.parse` when every item is JSON, and `_restoreDates` around it when any holds Dates. */
-function listSource(items: readonly SerializedDocument[]): string {
-  const json = items.flatMap((item) => ("json" in item ? [item.json] : []));
+function isJsonList(
+  items: readonly SerializedDocument[]
+): items is readonly JsonDocument[] {
+  return items.every((item) => "json" in item);
+}
 
-  const list =
-    json.length === items.length
-      ? sourceOf({ json: `[${json.join(",")}]` })
-      : `[${items.map(sourceOf).join(",")}]`;
-
+function datesJson(items: readonly SerializedDocument[]): string {
   const byPath = new Map<
     string,
     { indexes: number[]; times: DateAt["time"][] }
@@ -142,15 +141,48 @@ function listSource(items: readonly SerializedDocument[]): string {
     }
   }
 
-  if (byPath.size === 0) {
-    return list;
-  }
-
   const dates = [...byPath].map(
     ([at, { indexes, times }]) => `[${at},${JSON.stringify([indexes, times])}]`
   );
 
-  return `${PURE}_restoreDates(${list},${sourceOf({ json: `[${dates.join(",")}]` })})`;
+  return `[${dates.join(",")}]`;
+}
+
+function* listSource(items: readonly SerializedDocument[]): Generator<string> {
+  const hasDates = items.some((item) => "dates" in item);
+  const inOneParse = isJsonList(items);
+
+  if (hasDates) {
+    yield `${PURE}_restoreDates(`;
+  }
+
+  yield inOneParse ? `${PURE}JSON.parse('[` : "[";
+
+  for (const [index, item] of items.entries()) {
+    const separator = index === 0 ? "" : ",";
+
+    yield inOneParse && "json" in item
+      ? `${separator}${escapedForSingleQuotes(item.json)}`
+      : `${separator}${sourceOf(item)}`;
+  }
+
+  yield inOneParse ? "]')" : "]";
+
+  if (hasDates) {
+    yield `,${sourceOf({ json: datesJson(items) })})`;
+  }
+}
+
+function* restoreDatesArguments(
+  items: readonly JsonDocument[]
+): Generator<string> {
+  yield "[[";
+
+  for (const [index, { json }] of items.entries()) {
+    yield index === 0 ? json : `,${json}`;
+  }
+
+  yield `],${datesJson(items)}]`;
 }
 
 function number(value: number): string {
@@ -251,6 +283,8 @@ function serializeDocument(document: ContentValue): SerializedDocument {
 export {
   type DateAt,
   importNameOf,
+  isJsonList,
+  restoreDatesArguments,
   listSource,
   PURE,
   serialize,

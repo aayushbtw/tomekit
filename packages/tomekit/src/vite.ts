@@ -1,17 +1,57 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
-import type { ErrorPayload, Logger, Plugin, ViteDevServer } from "vite";
+import { isRunnableDevEnvironment } from "vite";
+import type {
+  DevEnvironment,
+  Environment,
+  ErrorPayload,
+  Logger,
+  Plugin,
+  ViteDevServer,
+} from "vite";
 
 import { ContentBuilder, MODULE_ID, MODULES_ID } from "./builder";
 import type { Build } from "./builder";
 import type { TomekitApi } from "./cached";
+import { writeDevDocuments } from "./dev-documents";
 import { BrokenContentError, PluginNotReadyError } from "./errors";
 import type { ContentError } from "./errors";
-import { OUTPUT } from "./generate";
-import { FileWatcher } from "./watcher";
+import { contentModule, OUTPUT } from "./generate";
+import { contains, FileWatcher } from "./watcher";
 
 const RESOLVED_ID = `\0${MODULE_ID}`;
+
+function runsInNode(environment: Environment): boolean {
+  return (
+    isRunnableDevEnvironment(environment) &&
+    // `@cloudflare/vitest-pool-workers` runs this environment's code in workerd, which can't read the disk.
+    environment.getTopLevelConfig().ssr.target !== "webworker"
+  );
+}
+
+function invalidate(dev: ViteDevServer): DevEnvironment[] {
+  return Object.values(dev.environments).filter((environment) => {
+    const modules = [...environment.moduleGraph.idToModuleMap].flatMap(
+      ([id, module]) => (id.startsWith(RESOLVED_ID) ? [module] : [])
+    );
+
+    for (const module of modules) {
+      environment.moduleGraph.invalidateModule(module);
+    }
+
+    return modules.length > 0;
+  });
+}
+
+/** The part of Vitest's `VitestPluginContext` used here, so `vitest` isn't a dependency. Older versions have no `defineCacheKeyGenerator`. */
+interface VitestContext {
+  defineCacheKeyGenerator?: (
+    generator: (module: { id: string }) => false | undefined
+  ) => void;
+}
 
 /** Options for the {@link tomekit} Vite plugin. */
 interface TomekitOptions {
@@ -66,6 +106,8 @@ function tomekit({
   let watcher: FileWatcher | undefined;
   // One plugin instance can serve several dev servers, eg Nuxt's client and SSR ones, or the old and new one during a restart.
   const watchers = new WeakMap<object, FileWatcher>();
+  // Not shared, since another instance's config or mode can give other documents.
+  const instance = `${process.pid}-${randomUUID()}`;
   // Each build is reported once, however many modules or environments await it.
   const reported = new WeakSet<Build>();
   let latest: Build | undefined;
@@ -159,18 +201,7 @@ function tomekit({
   async function reload(dev: ViteDevServer) {
     const previous = latest;
 
-    // Invalidated now, so any import from here on waits for the new build.
-    const importers = Object.values(dev.environments).filter((environment) => {
-      const modules = [...environment.moduleGraph.idToModuleMap].flatMap(
-        ([id, module]) => (id.startsWith(RESOLVED_ID) ? [module] : [])
-      );
-
-      for (const module of modules) {
-        environment.moduleGraph.invalidateModule(module);
-      }
-
-      return modules.length > 0;
-    });
+    const importers = invalidate(dev);
 
     await rebuild();
 
@@ -181,7 +212,11 @@ function tomekit({
     // Reloads only once the build is done and only if it changed the module, so an
     // edit to a module body, eg MDX, is left to the bundler's HMR. A failed build
     // still reloads, so the page shows the error.
-    if (latest !== undefined && latest.code === previous?.code && !fixed) {
+    if (
+      latest !== undefined &&
+      isDeepStrictEqual(latest.collections, previous?.collections) &&
+      !fixed
+    ) {
       return;
     }
 
@@ -192,6 +227,10 @@ function tomekit({
     ])) {
       environment.hot.send({ type: "full-reload" });
     }
+  }
+
+  function documentsFolder(): string {
+    return path.join(root, OUTPUT, "dev", instance);
   }
 
   const api: TomekitApi = {
@@ -279,6 +318,29 @@ function tomekit({
         (file) => builder?.changed(file) === true
       );
       watchers.set(dev.environments.client, watcher);
+      // After someone deletes `.tomekit`, so the next import writes the documents again.
+      dev.watcher.on("unlink", (file) => {
+        // Not the temporary file each write renames away.
+        if (
+          path.dirname(file) === documentsFolder() &&
+          path.extname(file) === ".json"
+        ) {
+          invalidate(dev);
+        }
+      });
+      const output = path.join(root, OUTPUT);
+
+      // Not `dev/` below it, since on macOS a watched folder's files aren't reported when its parent is deleted.
+      if (!contains(dev.config.root, output)) {
+        dev.watcher.add(output);
+        // Except on macOS, deleting a watched folder ends its watch.
+        dev.watcher.on("unlinkDir", (folder) => {
+          if (folder === output) {
+            dev.watcher.add(output);
+          }
+        });
+      }
+
       dev.environments.client.hot.on("vite:client:connect", (_data, client) => {
         const payload = errorPayload(latest?.errors ?? []);
 
@@ -286,6 +348,13 @@ function tomekit({
           client.send(payload);
         }
       });
+    },
+
+    // Vitest keeps a module's code by its id until a file changes, so it would miss content edits and `invalidate`.
+    configureVitest({ defineCacheKeyGenerator }: VitestContext) {
+      defineCacheKeyGenerator?.(({ id }) =>
+        id === RESOLVED_ID ? false : undefined
+      );
     },
 
     // Ahead of Vite's own resolver, which would otherwise find the stub that
@@ -305,8 +374,16 @@ function tomekit({
 
       const build = await load();
 
+      const code =
+        build.collections !== undefined && runsInNode(this.environment)
+          ? contentModule(
+              build.collections,
+              writeDevDocuments(documentsFolder(), build.collections)
+            )
+          : build.code();
+
       // No source map: generated data maps to nothing, and Vite would otherwise inline one as big as the module.
-      return { code: build.code, map: { mappings: "" } };
+      return { code, map: { mappings: "" } };
     },
 
     name: "tomekit",

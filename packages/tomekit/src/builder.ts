@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { runnerImport } from "vite";
 
@@ -25,13 +26,16 @@ import {
 import type { ContentError } from "./errors";
 import {
   contentModule,
+  contentPieces,
   GENERATED_MODULES,
   imagesOf,
   OUTPUT,
   writeChanged,
+  writeContent,
   writeModules,
   writeTypes,
 } from "./generate";
+import type { ModuleCollection } from "./generate";
 import type { Config } from "./index";
 import { isProfiling, Profile } from "./profile";
 import { checkReferences } from "./reference";
@@ -61,8 +65,10 @@ const OUTPUTS = [
 
 /** The generated module and what happened while building it. */
 interface Build {
-  /** JavaScript for the `tomekit/content` module. */
-  code: string;
+  /** JavaScript for the `tomekit/content` module, generated on every call when the builder rebuilds. */
+  code: () => string;
+  /** `undefined` for a replayed build. */
+  collections: readonly ModuleCollection[] | undefined;
   /** Broken files, left out of `code`. */
   errors: ContentError[];
   /** Every image `code` imports, relative to the root, sorted. */
@@ -315,6 +321,7 @@ class ContentBuilder {
   #generatedModules: Set<string> | undefined;
   /** The text this builder wrote to each generated module, so an unchanged one isn't read again. */
   readonly #writtenModules = new Map<string, string>();
+  #writtenContent: readonly ModuleCollection[] | undefined;
   #checkedTsconfig = false;
   // Read once, so every adapter gets the same answer from the same variable.
   readonly #profiling = isProfiling();
@@ -715,7 +722,7 @@ class ContentBuilder {
       serialized: documents.map((document) => document.serialized),
     }));
 
-    const code = contentModule(serialized);
+    const code = rebuilds ? undefined : contentModule(serialized);
 
     const images = [
       ...new Set([
@@ -742,7 +749,7 @@ class ContentBuilder {
       [typesWritten, generatedModules] = await Promise.all([
         writeTypes(directory, configPath, slugs),
         this.#writeGeneratedModules(kept),
-        writeChanged(path.join(directory, "content.js"), code),
+        this.#writeContent(serialized, code),
         writeModules(directory, modules),
         ...loaded.map(async (collection) => {
           await this.#saveCache(collection);
@@ -771,7 +778,15 @@ class ContentBuilder {
     profile?.lap("write");
     profile?.end(kept.length);
 
-    return { code, errors, images, profile, typesWritten, warnings };
+    return {
+      code: () => code ?? contentModule(serialized),
+      collections: serialized,
+      errors,
+      images,
+      profile,
+      typesWritten,
+      warnings,
+    };
   }
 
   #replay(key: string): { build: Build; documents: number } | undefined {
@@ -793,7 +808,8 @@ class ContentBuilder {
 
     return {
       build: {
-        code,
+        code: () => code,
+        collections: undefined,
         errors: [],
         images: snapshot.images,
         profile: undefined,
@@ -961,6 +977,25 @@ class ContentBuilder {
         key: saved,
       });
     }
+  }
+
+  async #writeContent(
+    collections: readonly ModuleCollection[],
+    code: string | undefined
+  ): Promise<void> {
+    const written = this.#writtenContent;
+
+    await writeContent(
+      path.join(this.#options.root, OUTPUT),
+      () => (code === undefined ? contentPieces(collections) : [code]),
+      {
+        // Reading the file back to compare costs as much memory as every document.
+        knownToDiffer:
+          written !== undefined && !isDeepStrictEqual(collections, written),
+      }
+    );
+
+    this.#writtenContent = collections;
   }
 
   async #writeGeneratedModules(
