@@ -1,0 +1,7 @@
+Package {
+    name: "markdown"
+    version: "0.1.0"
+    toolchain: "0.0.26"
+    ffi: Ffi { symbols: ["render"] }
+    deps: [Dep { name: "html", source: .Blood, caps: [] }, Dep { name: "md", source: .Blood, caps: [] }]
+}

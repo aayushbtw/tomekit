@@ -19,7 +19,8 @@
     "tomekit": "dist/bin.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -35,6 +36,10 @@
     "./content-modules": {
       "types": "./dist/content-modules.d.mts",
       "default": "./dist/content-modules.mjs"
+    },
+    "./markdown": {
+      "types": "./dist/markdown.d.mts",
+      "default": "./dist/markdown.mjs"
     },
     "./register": {
       "types": "./dist/register.d.mts",

@@ -53,6 +53,7 @@ Every error is a class exported from `tomekit`, so check it with `instanceof`:
 | `ContentError` | `TomekitError` | One problem in a document. It has `file`, `line`, `column`, `collection` and `slug` |
 | `ConfigError` | `TomekitError` | The base of config errors |
 | `TransformError` | `TomekitError` | The base of errors tomekit raises for a `transform`, or for a value it can't serve. Reported as the `cause` of the entry's `ContentError` |
+| `MarkdownRenderError` | `TransformError` | `renderMarkdown()` stops partway through a document, eg after running out of memory. The original error is the `cause` (see [Markdown](/markdown)) |
 | `MissingFileError` | `TransformError` | A transform's `readFile` points at a file that doesn't exist (see [Transform](/transform#reading-other-files)) |
 | `MissingImageError` | `TransformError` | A transform's `image` points at a file that doesn't exist (see [Transform](/transform#images)) |
 | `UnsupportedImageError` | `TransformError` | A transform's `image` points at a file whose size can't be read, or that isn't an AVIF, GIF, JPEG, PNG, SVG or WebP image (see [Transform](/transform#images)) |
