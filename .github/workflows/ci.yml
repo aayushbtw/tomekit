@@ -57,6 +57,54 @@ jobs:
             - args: ["--filter", "tomekit", "--filter", "tomekit-workspace"]
       - run: vp run --filter tomekit test
 
+  markdown-wasm:
+    # LLVM 22.1.8's lld needs libxml2.so.2, which Ubuntu 26.04 no longer has.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Find whether the Markdown renderer changed
+        id: renderer
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}...{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}...{1}', github.event.before, github.sha) }}
+        run: |
+          # A range git can't read, eg after a force-push, rebuilds too.
+          if ! git diff --quiet "$RANGE" -- packages/tomekit/blood packages/tomekit/src/markdown.wasm .github/workflows/ci.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Not apt.llvm.org: it keeps only its latest snapshot of LLVM 22, so a version pinned there disappears.
+      - name: Install Blood 0.0.26 and LLVM 22.1.8
+        if: steps.renderer.outputs.changed == 'true'
+        env:
+          BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+          LLVM_SHA256: df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384
+          XZ_DEFAULTS: --threads=0
+        run: |
+          mkdir "$RUNNER_TEMP/blood" "$RUNNER_TEMP/llvm"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz
+          curl -fsSL --retry 3 -o llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-X64.tar.xz
+          printf '%s  %s\n' "$BLOOD_SHA256" blood.tar.gz "$LLVM_SHA256" llvm.tar.xz | sha256sum --check --strict
+          tar -xzf blood.tar.gz -C blood
+          tar -xJf llvm.tar.xz -C llvm --strip-components=1 LLVM-22.1.8-Linux-X64/bin/{clang,clang-22,lld,wasm-ld}
+      - name: Rebuild markdown.wasm and compare
+        id: rebuild
+        if: steps.renderer.outputs.changed == 'true'
+        run: |
+          export BLOOD="$RUNNER_TEMP/blood/blood" CLANG="$RUNNER_TEMP/llvm/bin/clang" WASM_LD="$RUNNER_TEMP/llvm/bin/wasm-ld"
+          packages/tomekit/blood/build.sh "$RUNNER_TEMP/markdown.wasm"
+          if ! cmp "$RUNNER_TEMP/markdown.wasm" packages/tomekit/src/markdown.wasm; then
+            echo "::error file=packages/tomekit/src/markdown.wasm::packages/tomekit/src/markdown.wasm isn't what packages/tomekit/blood builds. Run \`packages/tomekit/blood/build.sh\` with Blood 0.0.26 and LLVM 22.1.8 (BLOOD, CLANG and WASM_LD choose the tools), then commit markdown.wasm. This run's build is in its markdown-wasm artifact."
+            echo "differs=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.rebuild.outputs.differs == 'true'
+        with:
+          name: markdown-wasm
+          path: ${{ runner.temp }}/markdown.wasm
+
   # `directory()` and `FileWatcher` behave differently on macOS, where fs.watch runs on FSEvents.
   # Only on main: a macOS runner can take over 15 minutes to start, which would hold up every PR.
   test-macos:
