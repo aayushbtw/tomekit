@@ -399,7 +399,7 @@ describe(ContentBuilder, () => {
     const next = await builder.load();
 
     expect(next).not.toBe(first);
-    expect(next.code).toContain('"later"');
+    expect(next.code()).toContain('"later"');
   });
 
   it("retries a config that failed to load on the next call", async () => {
@@ -413,7 +413,7 @@ describe(ContentBuilder, () => {
     await project.write({ "tomekit.config.ts": config });
     const build = await builder.load();
 
-    expect(build.code).toContain(
+    expect(build.code()).toContain(
       "export const posts = /*#__PURE__*/_createCollection("
     );
   });
@@ -426,8 +426,8 @@ describe(ContentBuilder, () => {
 
     const build = await builder.load();
 
-    expect(build.code).toContain('"hello"');
-    expect(build.code).not.toContain('"broken"');
+    expect(build.code()).toContain('"hello"');
+    expect(build.code()).not.toContain('"broken"');
     expect(build.errors.map((error) => error.file)).toStrictEqual([
       "content/posts/broken.md",
     ]);
@@ -710,8 +710,8 @@ export default defineConfig({
 
     expect({
       errors: broken.errors.map((error) => error.message),
-      hello: broken.code.includes('"hello"'),
-      typo: broken.code.includes('"typo"'),
+      hello: broken.code().includes('"hello"'),
+      typo: broken.code().includes('"typo"'),
     }).toStrictEqual({
       errors: [
         'content/posts/typo.md:2:1: author: no document in collection "authors" has the slug "adaa". Fix the slug, or add a document with it to "authors"',
@@ -728,7 +728,7 @@ export default defineConfig({
     const fixed = await builder.load();
 
     expect(fixed.errors).toStrictEqual([]);
-    expect(fixed.code).toContain('"typo"');
+    expect(fixed.code()).toContain('"typo"');
     await expect(readFile(types, "utf-8")).resolves.toContain(
       '  "posts": "hello" | "typo";'
     );
@@ -804,8 +804,8 @@ export default defineConfig({
 
     const next = await builder.load();
 
-    expect(first.code).toContain('"one"');
-    expect(next.code).toContain('"two!"');
+    expect(first.code()).toContain('"one"');
+    expect(next.code()).toContain('"two!"');
   });
 
   it("leaves files out only for the watch call that excluded them", async () => {
@@ -852,7 +852,7 @@ export default defineConfig({
 
     const first = await stale;
 
-    expect(first.code).toContain('"run2"');
+    expect(first.code()).toContain('"run2"');
     await expect(builder.load()).resolves.toBe(first);
   }, 15_000);
 
@@ -896,9 +896,9 @@ export default defineConfig({
     changed("tomekit.config.ts");
     release();
 
-    const { code } = await loading;
+    const build = await loading;
 
-    expect(code).toContain('"new"');
+    expect(build.code()).toContain('"new"');
   }, 15_000);
 
   it("watches a file the config imports that was broken from the start", async () => {
@@ -915,9 +915,9 @@ export default defineConfig({
 
     expect(changed("suffix.ts")).toBe(true);
 
-    const { code } = await builder.load();
+    const build = await builder.load();
 
-    expect(code).toContain('"Hello!"');
+    expect(build.code()).toContain('"Hello!"');
   }, 15_000);
 
   it("writes a module to .tomekit that imports nothing and serves the same documents", async () => {
@@ -929,7 +929,7 @@ export default defineConfig({
     const file = path.join(project.root, ".tomekit", "content.js");
     const code = await readFile(file, "utf-8");
 
-    expect(code).toBe(build.code);
+    expect(code).toBe(build.code());
     expect(code).not.toMatch(/\bimport\b/u);
 
     // Evaluated by Node, not Vite, as a script outside the plugin would.
@@ -982,7 +982,9 @@ export default defineConfig({
       "tomekit.config.ts": imaging,
     });
 
-    const { code, images } = await builder.load();
+    const build = await builder.load();
+    const { images } = build;
+    const code = build.code();
 
     const imports = [
       ...code.matchAll(/^import (?<binding>\w+) from (?<specifier>.+);$/gmu),
@@ -1108,7 +1110,9 @@ describe("generated modules", () => {
       "tomekit.config.ts": valueAndTextModules,
     });
 
-    const { code, errors } = await builder.load();
+    const build = await builder.load();
+    const { errors } = build;
+    const code = build.code();
     const post = /\.tomekit\/modules\/posts\/hello\.[\da-f]+\.js/u.exec(code);
     const page = /\.tomekit\/modules\/pages\/cms\.[\da-f]+\.mdx/u.exec(code);
 
@@ -1232,8 +1236,11 @@ export default defineConfig({
     }
 
     await build();
-    const { code } = await build();
-    const post = /\.tomekit\/modules\/posts\/hello\.[\da-f]+\.js/u.exec(code);
+    const latest = await build();
+
+    const post = /\.tomekit\/modules\/posts\/hello\.[\da-f]+\.js/u.exec(
+      latest.code()
+    );
 
     await expect(
       readFile(path.join(project.root, String(post)), "utf-8")
@@ -1312,7 +1319,12 @@ async function buildInNewProcess(root: string, { dev = false } = {}) {
 
   const { code, errors, images } = await builder.load();
 
-  return { code, errors, images, transforms: globalThis.tomekitTransforms };
+  return {
+    code: code(),
+    errors,
+    images,
+    transforms: globalThis.tomekitTransforms,
+  };
 }
 
 describe("the cache in .tomekit", () => {

@@ -65,6 +65,7 @@ const GENERATED_MODULE_GLOBALS = new Set([
   "RegExp",
   "Set",
   "URL",
+  "globalThis",
   "undefined",
 ]);
 
