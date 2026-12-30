@@ -6,7 +6,12 @@ import path from "node:path";
 
 import { escapeGlob, hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
-import { assertTransformResult, buildDocument } from "./document";
+import {
+  assertTransformResult,
+  buildDocument,
+  documentContents,
+} from "./document";
+import type { DocumentContents } from "./document";
 import {
   ContentError,
   MissingFileError,
@@ -32,8 +37,7 @@ import { isLocated, isSlug, LOCATE } from "./parse";
 import type { Locate, Position } from "./parse";
 import { PROFILE, timed } from "./profile";
 import type { Profile } from "./profile";
-import { serialize, serializeDocument } from "./serialize";
-import type { SerializedDocument } from "./serialize";
+import { serialize } from "./serialize";
 import { REASON, Skipped } from "./skipped";
 import { validate } from "./validate";
 import type { ValidateResult } from "./validate";
@@ -54,29 +58,37 @@ type FileRead =
 /** What one build hashed again, by path, part and stats, so a file many documents read is read once. */
 type FileHashes = Map<string, Promise<FileRead | undefined>>;
 
-/** A document as the build needs it: its output, serialized for the generated module, and where it came from. */
-interface BuiltDocument {
-  /** `output`, ready to write into the generated module. Empty for a skipped document. */
-  serialized: SerializedDocument;
-  /** Relative to the root, or `undefined` when the loader gave no file. */
-  file: string | undefined;
+type TransformedDocument = DocumentContents & {
+  /** The file the body points at, relative to the root, when the body is a module. */
+  module: string | undefined;
   /** The images a generated module imports, relative to the root. */
   moduleImages: readonly string[];
   moduleText: string | undefined;
+  reads: readonly FileRead[];
+};
+
+interface TransformSkip {
+  reads: readonly FileRead[];
+  skipReason: string | undefined;
+}
+
+interface DocumentOrigin {
+  /** Relative to the root, or `undefined` when the loader gave no file. */
+  file: string | undefined;
   /** Where a metadata key is written, when the loader can tell. */
   locate: Locate | undefined;
-  /** The file the body points at, relative to the root, when the body is a module. */
-  module: string | undefined;
-  output: ContentValue | Skipped;
-  reads: readonly FileRead[];
   /** Computed before the transform, so lookups work whatever it returns. */
   slug: string;
   /** Whether the metadata sets `slug`, rather than the loader choosing it. */
   setsSlug: boolean;
 }
 
+type BuiltDocument = DocumentOrigin & TransformedDocument;
+
+type SkippedDocument = DocumentOrigin & TransformSkip;
+
 interface CachedEntry {
-  document: BuiltDocument;
+  document: BuiltDocument | SkippedDocument;
   hash: string;
 }
 
@@ -109,7 +121,7 @@ interface CollectionResult {
 }
 
 type EntryResult =
-  | { document: BuiltDocument; errors?: undefined }
+  | { document: BuiltDocument | SkippedDocument; errors?: undefined }
   | { errors: ContentError[] };
 
 /** Passed on unchanged from `loadCollection` to `transformSource`, one object for all entries. */
@@ -527,23 +539,13 @@ function duplicateSlug(
   );
 }
 
-/** What `transform` made of a source, ready for the generated module. */
-interface Transformed {
-  moduleImages: readonly string[];
-  moduleText: string | undefined;
-  module: string | undefined;
-  output: ContentValue | Skipped;
-  reads: readonly FileRead[];
-  serialized: SerializedDocument;
-}
-
 /** Runs `transform` on a source and builds its document. Throws what `transform` threw, or why its result can't be used. */
 async function transformSource(
   name: string,
   collection: CollectionConfig,
   source: Source<object>,
   { dev, profile, readFiles, root }: SharedByEntries
-): Promise<Transformed> {
+): Promise<TransformedDocument | TransformSkip> {
   profile?.run("transform");
   const recorded = new Map<string, FileRead>();
   const readWith = fileReader(root, recorded, readFiles);
@@ -561,14 +563,7 @@ async function transformSource(
   );
 
   if (result instanceof Skipped) {
-    return {
-      moduleImages: [],
-      moduleText: undefined,
-      module: undefined,
-      output: result,
-      reads: [...recorded.values()],
-      serialized: { images: [], source: "" },
-    };
+    return { reads: [...recorded.values()], skipReason: result[REASON] };
   }
 
   assertTransformResult(result);
@@ -590,17 +585,16 @@ async function transformSource(
     throw new MissingModuleError(moduleSource.path);
   }
 
-  const serialized = timed(profile, "serialize", () =>
-    serializeDocument(document)
+  const contents = timed(profile, "serialize", () =>
+    documentContents(document)
   );
 
   return {
+    ...contents,
+    module,
     moduleImages,
     moduleText,
-    module,
-    output: document,
     reads: [...recorded.values()],
-    serialized,
   };
 }
 
@@ -682,7 +676,7 @@ async function buildEntry(
 
   const { source } = validated;
 
-  let transformed: Transformed;
+  let transformed: TransformedDocument | TransformSkip;
 
   try {
     transformed = await transformSource(name, collection, source, shared);
@@ -969,8 +963,8 @@ async function loadCollection(
 
     const { document } = result;
 
-    if (document.output instanceof Skipped) {
-      skipped.set(document.slug, document.output[REASON]);
+    if ("skipReason" in document) {
+      skipped.set(document.slug, document.skipReason);
       continue;
     }
 
@@ -999,6 +993,7 @@ async function loadCollection(
 
 export {
   type BuiltDocument,
+  type CachedEntry,
   type CollectionResult,
   type EntryCache,
   type FileHashes,
@@ -1010,5 +1005,6 @@ export {
   isFileStat,
   isUnchanged,
   loadCollection,
+  type SkippedDocument,
   type WatchGroup,
 };

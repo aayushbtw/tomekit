@@ -3,12 +3,18 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { isFile, isFileRead } from "./collection";
-import type { BuiltDocument, EntryCache, FileRead } from "./collection";
+import type {
+  BuiltDocument,
+  CachedEntry,
+  EntryCache,
+  FileRead,
+  SkippedDocument,
+} from "./collection";
+import { documentContents, documentMetadata } from "./document";
 import { replaceFile } from "./generate";
 import { imagePathOf, isImage, withImagePath } from "./image";
-import { isBoolean, isNumber, isPrimitive, isString } from "./kind";
-import { serializeDocument } from "./serialize";
-import { REASON, Skipped } from "./skipped";
+import { isBoolean, isNumber, isObject, isPrimitive, isString } from "./kind";
+import type { DateAt } from "./serialize";
 import {
   assertContentValue,
   isFields,
@@ -29,6 +35,9 @@ const LOCKFILES = [
   "yarn.lock",
 ];
 
+/** A cache file is written in pieces of about this length, so no one string holds all of it. */
+const PIECE_LENGTH = 256 * 1024;
+
 /** How `Number` spells the numbers JSON can't hold. */
 const SPECIAL_NUMBERS = new Set(["-0", "-Infinity", "Infinity", "NaN"]);
 
@@ -44,11 +53,11 @@ type EncodedList = readonly Encoded[];
 
 /** One document in a cache file. */
 interface CacheRecord {
+  dates?: readonly DateAt[];
   file?: string;
   moduleImages?: string[];
   moduleText?: string;
   hash: string;
-  /** The output as `serialize` wrote it, when it is JSON. */
   json?: string;
   module?: string;
   reads?: readonly FileRead[];
@@ -56,7 +65,6 @@ interface CacheRecord {
   /** The reason the transform skipped the document, or `null` when it gave none. */
   skip?: string | null;
   slug: string;
-  /** The output, when it holds values JSON can't, eg a `Date`. */
   value?: Encoded;
 }
 
@@ -143,15 +151,31 @@ function isEncoded(value: unknown): value is Encoded {
   return isPlainObject(value) && Object.values(value).every(isEncoded);
 }
 
+function isDateAt(value: unknown): value is DateAt {
+  return (
+    isPlainObject(value) &&
+    "at" in value &&
+    isString(value.at) &&
+    "time" in value &&
+    (value.time === null || isNumber(value.time))
+  );
+}
+
 function hasOptionalFields(
   value: unknown
 ): value is Pick<
   CacheRecord,
-  "file" | "module" | "moduleImages" | "moduleText" | "reads"
+  "dates" | "file" | "module" | "moduleImages" | "moduleText" | "reads"
 > {
   return (
     isPlainObject(value) &&
     !(
+      ("dates" in value &&
+        !(
+          "json" in value &&
+          Array.isArray(value.dates) &&
+          value.dates.every(isDateAt)
+        )) ||
       ("file" in value && !isString(value.file)) ||
       ("module" in value && !isString(value.module)) ||
       ("moduleImages" in value &&
@@ -350,46 +374,96 @@ function decode(value: Encoded): ContentValue {
   }
 }
 
-function recordOf(document: BuiltDocument, hash: string): CacheRecord {
-  const {
-    file,
-    moduleImages,
-    moduleText,
-    module,
-    output,
-    reads,
-    serialized,
-    setsSlug,
-    slug,
-  } = document;
+function recordOf(
+  document: BuiltDocument | SkippedDocument,
+  hash: string
+): CacheRecord {
+  const { file, reads, setsSlug, slug } = document;
 
-  const record: CacheRecord = {
+  const origin = {
     file,
-    moduleImages: moduleImages.length === 0 ? undefined : [...moduleImages],
-    moduleText,
     hash,
-    module,
     reads: reads.length === 0 ? undefined : reads,
     setsSlug,
     slug,
   };
 
-  if (output instanceof Skipped) {
-    return { ...record, skip: output[REASON] ?? null };
+  if ("skipReason" in document) {
+    return { ...origin, skip: document.skipReason ?? null };
   }
 
-  return "json" in serialized && !("dates" in serialized)
-    ? { ...record, json: serialized.json }
-    : { ...record, value: encode(output) };
+  const { module, moduleImages, moduleText } = document;
+
+  const record = {
+    ...origin,
+    module,
+    moduleImages: moduleImages.length === 0 ? undefined : [...moduleImages],
+    moduleText,
+  };
+
+  return "value" in document
+    ? { ...record, value: encode(document.value) }
+    : { ...record, ...document.serialized };
 }
 
-function documentOf(record: CacheRecord): BuiltDocument {
+function isDateKeys(
+  value: unknown
+): value is readonly [parents: readonly string[], key: string] {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Array.isArray(value[0]) &&
+    value[0].every(isString) &&
+    isString(value[1])
+  );
+}
+
+function childOf(parent: ContentValue, key: string): ContentValue {
+  if (isList(parent)) {
+    return parent[Number(key)];
+  }
+
+  return isFields(parent) && Object.hasOwn(parent, key)
+    ? parent[key]
+    : undefined;
+}
+
+/** Puts a Date back into a document, or returns `false` when the document has no such place. */
+function restoreDate(document: ContentValue, { at, time }: DateAt): boolean {
+  const keys: unknown = JSON.parse(`[${at}]`);
+
+  // `at` is written into the generated module as it is, so it must be exactly these keys.
+  if (!isDateKeys(keys) || JSON.stringify(keys) !== `[${at}]`) {
+    return false;
+  }
+
+  const [parents, key] = keys;
+  let parent = document;
+
+  for (const name of parents) {
+    parent = childOf(parent, name);
+  }
+
+  if (!isObject(parent) || !Object.hasOwn(parent, key)) {
+    return false;
+  }
+
+  Object.assign(parent, { [key]: new Date(time ?? Number.NaN) });
+
+  return true;
+}
+
+/** The document a record holds, or `undefined` when its Dates are broken. */
+function documentOf(
+  record: CacheRecord
+): BuiltDocument | SkippedDocument | undefined {
   const {
+    dates,
     file,
-    moduleImages = [],
-    moduleText,
     json,
     module,
+    moduleImages = [],
+    moduleText,
     reads = [],
     setsSlug,
     skip,
@@ -397,35 +471,32 @@ function documentOf(record: CacheRecord): BuiltDocument {
     value,
   } = record;
 
-  const shared = {
-    file,
-    moduleImages,
-    moduleText,
-    locate: undefined,
-    module,
-    reads,
-    setsSlug,
-    slug,
-  };
+  const origin = { file, locate: undefined, reads, setsSlug, slug };
+  const modules = { module, moduleImages, moduleText };
 
   if (json !== undefined) {
-    const output: unknown = JSON.parse(json);
-    assertContentValue(output);
+    const document: unknown = JSON.parse(json);
+    assertContentValue(document);
 
-    return { ...shared, output, serialized: { json } };
+    for (const date of dates ?? []) {
+      if (!restoreDate(document, date)) {
+        return undefined;
+      }
+    }
+
+    return {
+      ...origin,
+      ...modules,
+      metadata: documentMetadata(document),
+      serialized: dates === undefined ? { json } : { dates, json },
+    };
   }
 
   if (value !== undefined) {
-    const output = decode(value);
-
-    return { ...shared, output, serialized: serializeDocument(output) };
+    return { ...origin, ...modules, ...documentContents(decode(value)) };
   }
 
-  return {
-    ...shared,
-    output: new Skipped(skip ?? undefined),
-    serialized: { images: [], source: "" },
-  };
+  return { ...origin, skipReason: skip ?? undefined };
 }
 
 async function readIfPresent(file: string): Promise<Buffer | undefined> {
@@ -551,17 +622,50 @@ async function readCache(
       )
     );
 
-    return new Map(
-      parsed.entries
-        .filter((_, index) => present[index] === true)
-        .map((record) => [
-          record.slug,
-          { document: documentOf(record), hash: record.hash },
-        ])
-    );
+    const cache: EntryCache = new Map();
+
+    for (const [index, record] of parsed.entries.entries()) {
+      if (present[index] !== true) {
+        continue;
+      }
+
+      const document = documentOf(record);
+
+      if (document === undefined) {
+        return new Map();
+      }
+
+      cache.set(record.slug, { document, hash: record.hash });
+    }
+
+    return cache;
   } catch {
     return new Map();
   }
+}
+
+function* cacheText({
+  collection,
+  entries,
+  key,
+}: {
+  collection: string;
+  entries: readonly CachedEntry[];
+  key: string;
+}): Generator<string, void> {
+  let piece = `{"collection":${JSON.stringify(collection)},"entries":[`;
+
+  for (const [index, { document, hash }] of entries.entries()) {
+    const record = JSON.stringify(recordOf(document, hash));
+    piece += index === 0 ? record : `,${record}`;
+
+    if (piece.length >= PIECE_LENGTH) {
+      yield piece;
+      piece = "";
+    }
+  }
+
+  yield `${piece}],"key":${JSON.stringify(key)}}`;
 }
 
 async function writeCache(
@@ -572,12 +676,9 @@ async function writeCache(
     key,
   }: { cache: EntryCache; collection: string; key: string }
 ): Promise<void> {
-  const entries = [...cache.values()].map(({ document, hash }) =>
-    recordOf(document, hash)
-  );
-
-  const contents: CacheFile = { collection, entries, key };
-  await replaceFile(file, JSON.stringify(contents));
+  // Copied before the first `await`, since a rebuild can change the cache during the write.
+  const entries = [...cache.values()];
+  await replaceFile(file, cacheText({ collection, entries, key }));
 }
 
 export {

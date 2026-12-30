@@ -188,7 +188,10 @@ export declare function importModule<TExports>(module: _Module<TExports>): Promi
 `;
 
 /** Writes through a temporary file and `rename`, so a reader never sees half a file. */
-async function replaceFile(file: string, text: string): Promise<void> {
+async function replaceFile(
+  file: string,
+  text: Iterable<string>
+): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
 

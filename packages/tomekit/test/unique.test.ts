@@ -22,7 +22,7 @@ function page(
   return {
     file: text === undefined ? undefined : file,
     locate,
-    output: { body: "", file: undefined, metadata, slug },
+    metadata,
     slug,
   };
 }
