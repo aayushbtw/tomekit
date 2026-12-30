@@ -281,6 +281,7 @@ function serializeDocument(document: ContentValue): SerializedDocument {
 }
 
 export {
+  type DateAt,
   importNameOf,
   isJsonList,
   restoreDatesArguments,

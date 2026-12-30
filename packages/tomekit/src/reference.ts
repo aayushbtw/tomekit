@@ -2,8 +2,7 @@ import type { LoadedCollection, LoadedDocument } from "./document";
 import { ContentError } from "./errors";
 import type { Issue } from "./errors";
 import { isString } from "./kind";
-import { Skipped } from "./skipped";
-import { isFields, valuesAt } from "./value";
+import { valuesAt } from "./value";
 
 /** Key paths to collection names, keyed by the collection whose metadata holds them. */
 type References = Readonly<Record<string, Readonly<Record<string, string>>>>;
@@ -38,16 +37,12 @@ interface ReferencePath {
 
 /** Calls `visit` with every slug at a referenced path of the document. */
 function visitReferences(
-  { output }: LoadedDocument,
+  { metadata }: LoadedDocument,
   paths: readonly ReferencePath[],
   visit: (target: string, slug: string, keys: readonly string[]) => void
 ): void {
-  if (output instanceof Skipped || !isFields(output)) {
-    return;
-  }
-
   for (const { path, target } of paths) {
-    for (const { keys, value } of valuesAt(output.metadata, path)) {
+    for (const { keys, value } of valuesAt(metadata, path)) {
       if (isString(value)) {
         visit(target, value, keys);
       }
