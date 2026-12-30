@@ -202,6 +202,8 @@ export {
   type Collections,
   createCollection,
   createCollections,
+  type DateParent,
+  type DatesAt,
   type LookupKey,
   type Prettify,
   restoreDates,

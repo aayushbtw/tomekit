@@ -2,6 +2,7 @@ import { hash } from "node:crypto";
 
 import { imagePathOf, isImage } from "./image";
 import { isNumber } from "./kind";
+import type { StoredBody } from "./stored-body";
 import { isFields, isList, isMap, isSet } from "./value";
 import type { ContentValue } from "./value";
 
@@ -26,12 +27,18 @@ interface DateAt {
   time: number | null;
 }
 
-/** A document, which can also be JSON text with some Dates to put back. */
-type SerializedDocument =
-  | Serialized
-  | { dates: readonly DateAt[]; json: string };
+/** A document as JSON text, with its Dates and its body to put back. */
+interface JsonDocument {
+  /** The body, when `json` starts with `NO_BODY`. */
+  body?: StoredBody;
+  dates?: readonly DateAt[];
+  json: string;
+}
 
-type JsonDocument = Extract<SerializedDocument, { json: string }>;
+type SerializedDocument = Exclude<Serialized, { json: string }> | JsonDocument;
+
+/** How a document's JSON starts when its body is in a `BodyStore`. */
+const NO_BODY = '{"body":null';
 
 /** The name an image's import is bound to. From its path alone, so cached source stays valid; `_` is kept for generated names. */
 function importNameOf(image: string): string {
@@ -120,6 +127,64 @@ function sourceOf(serialized: Serialized): string {
     : serialized.source;
 }
 
+/** How `escapedForSingleQuotes` of the JSON writes each ASCII character that it changes. */
+const ESCAPES = Array.from({ length: 128 }, (_, byte) => {
+  const character = String.fromCodePoint(byte);
+  const json = JSON.stringify(character).slice(1, -1);
+  const escaped = escapedForSingleQuotes(json);
+
+  return escaped === character ? undefined : [...Buffer.from(escaped)];
+});
+
+const LONGEST_ESCAPE = Math.max(
+  ...ESCAPES.map((escape) => escape?.length ?? 1)
+);
+
+let escapedBuffer = Buffer.alloc(0);
+
+/** What `escapedForSingleQuotes(JSON.stringify(text))` puts between its quotes, but from bytes to bytes, since a dev server writes every body on every edit. Valid until the next call. */
+function escapedBody(body: StoredBody): Buffer {
+  const bytes = body.bytes();
+  const longest = bytes.length * LONGEST_ESCAPE;
+
+  if (escapedBuffer.length < longest) {
+    escapedBuffer = Buffer.allocUnsafeSlow(longest);
+  }
+
+  let length = 0;
+
+  // oxlint-disable-next-line typescript/prefer-for-of -- Iterating a `Buffer` takes over twice as long.
+  for (let index = 0; index < bytes.length; index += 1) {
+    const byte = bytes[index] ?? 0;
+    const escape = ESCAPES[byte];
+
+    if (escape === undefined) {
+      escapedBuffer[length] = byte;
+      length += 1;
+    } else {
+      for (const escaped of escape) {
+        escapedBuffer[length] = escaped;
+        length += 1;
+      }
+    }
+  }
+
+  return escapedBuffer.subarray(0, length);
+}
+
+function* escapedJson({
+  body,
+  json,
+}: JsonDocument): Generator<Buffer | string> {
+  if (body === undefined) {
+    yield escapedForSingleQuotes(json);
+  } else {
+    yield '{"body":"';
+    yield escapedBody(body);
+    yield `"${escapedForSingleQuotes(json.slice(NO_BODY.length))}`;
+  }
+}
+
 function isJsonList(
   items: readonly SerializedDocument[]
 ): items is readonly JsonDocument[] {
@@ -133,7 +198,7 @@ function datesJson(items: readonly SerializedDocument[]): string {
   >();
 
   for (const [index, item] of items.entries()) {
-    for (const { at, time } of "dates" in item ? item.dates : []) {
+    for (const { at, time } of "dates" in item ? (item.dates ?? []) : []) {
       const found = byPath.get(at) ?? { indexes: [], times: [] };
       found.indexes.push(index);
       found.times.push(time);
@@ -148,7 +213,9 @@ function datesJson(items: readonly SerializedDocument[]): string {
   return `[${dates.join(",")}]`;
 }
 
-function* listSource(items: readonly SerializedDocument[]): Generator<string> {
+function* listSource(
+  items: readonly SerializedDocument[]
+): Generator<Buffer | string> {
   const hasDates = items.some((item) => "dates" in item);
   const inOneParse = isJsonList(items);
 
@@ -159,11 +226,19 @@ function* listSource(items: readonly SerializedDocument[]): Generator<string> {
   yield inOneParse ? `${PURE}JSON.parse('[` : "[";
 
   for (const [index, item] of items.entries()) {
-    const separator = index === 0 ? "" : ",";
+    if (index > 0) {
+      yield ",";
+    }
 
-    yield inOneParse && "json" in item
-      ? `${separator}${escapedForSingleQuotes(item.json)}`
-      : `${separator}${sourceOf(item)}`;
+    if (!("json" in item)) {
+      yield item.source;
+    } else if (inOneParse) {
+      yield* escapedJson(item);
+    } else {
+      yield `${PURE}JSON.parse('`;
+      yield* escapedJson(item);
+      yield "')";
+    }
   }
 
   yield inOneParse ? "]')" : "]";
@@ -173,8 +248,9 @@ function* listSource(items: readonly SerializedDocument[]): Generator<string> {
   }
 }
 
-function* restoreDatesArguments(
-  items: readonly JsonDocument[]
+function* devDocumentsJson(
+  items: readonly JsonDocument[],
+  bodiesFile: string | undefined
 ): Generator<string> {
   yield "[[";
 
@@ -182,7 +258,11 @@ function* restoreDatesArguments(
     yield index === 0 ? json : `,${json}`;
   }
 
-  yield `],${datesJson(items)}]`;
+  const places = items.map(({ body }) =>
+    body === undefined ? null : [body.offset, body.length]
+  );
+
+  yield `],${datesJson(items)},${JSON.stringify([places, bodiesFile ?? null]).slice(1)}`;
 }
 
 function number(value: number): string {
@@ -282,10 +362,12 @@ function serializeDocument(document: ContentValue): SerializedDocument {
 
 export {
   type DateAt,
+  devDocumentsJson,
   importNameOf,
   isJsonList,
-  restoreDatesArguments,
+  type JsonDocument,
   listSource,
+  NO_BODY,
   PURE,
   serialize,
   type Serialized,

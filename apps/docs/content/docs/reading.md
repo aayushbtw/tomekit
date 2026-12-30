@@ -77,7 +77,7 @@ collections.names().flatMap((name) => collections.get(name).documents());
 
 ## In development
 
-In the dev server and in Vitest, server code reads documents from JSON files in `.tomekit/dev`, so many or long documents cost little memory and time. A collection still goes through Vite when one of its documents holds an image or something else JSON can't, eg a `Map`, or when a plugin runs server code outside Vite's own Node process, eg in `workerd`, or in a worker thread.
+In the dev server and in Vitest, server code reads documents from JSON files in `.tomekit/dev`, and each `body` from a file in `.tomekit/cache/dev` when your code first uses it, so many or long documents cost little memory and time. A collection still goes through Vite when one of its documents holds an image or something else JSON can't, eg a `Map`, or when a plugin runs server code outside Vite's own Node process, eg in `workerd`, or in a worker thread.
 
 After you edit content while `vitest --watch` runs, the next run reads the new documents.
 

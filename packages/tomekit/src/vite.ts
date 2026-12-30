@@ -105,12 +105,13 @@ function tomekit({
   // Content is watched with `fs.watch`, not Vite's watcher, whose fsevents stream reports changes on macOS about 100 ms late.
   let watcher: FileWatcher | undefined;
   // One plugin instance can serve several dev servers, eg Nuxt's client and SSR ones, or the old and new one during a restart.
-  const watchers = new WeakMap<object, FileWatcher>();
+  const closers = new WeakMap<object, () => void>();
   // Not shared, since another instance's config or mode can give other documents.
   const instance = `${process.pid}-${randomUUID()}`;
   // Each build is reported once, however many modules or environments await it.
   const reported = new WeakSet<Build>();
   let latest: Build | undefined;
+  let servedBodies: string | undefined;
 
   function errorPayload(
     errors: readonly ContentError[]
@@ -260,7 +261,7 @@ function tomekit({
 
     // Called when a dev server closes, too.
     closeBundle() {
-      watchers.get(this.environment)?.close();
+      closers.get(this.environment)?.();
     },
 
     // Pre-bundling would cache tomekit's runtime by version, so a linked or
@@ -311,19 +312,27 @@ function tomekit({
 
     configureServer(dev) {
       server = dev;
-      watcher = new FileWatcher(
+      const serverBuilder = builder;
+
+      const serverWatcher = new FileWatcher(
         async () => {
           await reload(dev);
         },
         (file) => builder?.changed(file) === true
       );
-      watchers.set(dev.environments.client, watcher);
+
+      watcher = serverWatcher;
+      closers.set(dev.environments.client, () => {
+        serverWatcher.close();
+        serverBuilder?.close();
+      });
       // After someone deletes `.tomekit`, so the next import writes the documents again.
       dev.watcher.on("unlink", (file) => {
         // Not the temporary file each write renames away.
         if (
-          path.dirname(file) === documentsFolder() &&
-          path.extname(file) === ".json"
+          (path.dirname(file) === documentsFolder() &&
+            path.extname(file) === ".json") ||
+          file === servedBodies
         ) {
           invalidate(dev);
         }
@@ -374,13 +383,18 @@ function tomekit({
 
       const build = await load();
 
-      const code =
-        build.collections !== undefined && runsInNode(this.environment)
-          ? contentModule(
-              build.collections,
-              writeDevDocuments(documentsFolder(), build.collections)
-            )
-          : build.code();
+      let code: string;
+
+      if (build.collections !== undefined && runsInNode(this.environment)) {
+        servedBodies = build.bodiesFile();
+
+        code = contentModule(
+          build.collections,
+          writeDevDocuments(documentsFolder(), build.collections, servedBodies)
+        );
+      } else {
+        code = build.code();
+      }
 
       // No source map: generated data maps to nothing, and Vite would otherwise inline one as big as the module.
       return { code, map: { mappings: "" } };

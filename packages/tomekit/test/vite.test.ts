@@ -195,6 +195,7 @@ function pages(...metadata: object[]) {
 }
 
 interface Post {
+  body: string;
   metadata: { date: Date; title: string };
 }
 
@@ -497,6 +498,123 @@ describe("tomekit()", () => {
 
       expect(written.get("posts")?.get("hello")?.metadata.title).toBe(title);
     }
+  });
+
+  it("serves a changed body, changed metadata, and a post that was deleted and added again", async () => {
+    const { project, server: dev } = await start({
+      "content/posts/hello.md": `${HELLO}One\n`,
+      "content/posts/later.md": `${LATER}Kept\n`,
+    });
+
+    const hello = path.join(project.root, "content/posts/hello.md");
+    const kept = { body: "Kept\n", title: "Later" };
+
+    await loadPosts(dev);
+
+    for (const [source, expected] of [
+      [`${HELLO}Two\n`, { body: "Two\n", title: "Hello" }],
+      [`${LATER}Two\n`, { body: "Two\n", title: "Later" }],
+      [undefined, undefined],
+      [`${HELLO}One\n`, { body: "One\n", title: "Hello" }],
+    ] as const) {
+      const all = expected === undefined ? [kept] : [expected, kept];
+
+      // oxlint-disable-next-line no-await-in-loop -- One edit after the other.
+      await expect
+        .poll(async () => {
+          await (source === undefined
+            ? rm(hello, { force: true })
+            : project.write({ "content/posts/hello.md": source }));
+          const posts = await loadPosts(dev);
+
+          return posts
+            .documents()
+            .map(({ body, metadata }) => ({ body, title: metadata.title }));
+        })
+        .toStrictEqual(all);
+
+      // oxlint-disable-next-line no-await-in-loop -- Before the next edit.
+      const [served, written] = await Promise.all([
+        loadPosts(dev),
+        importWritten(project.root),
+      ]);
+
+      expect(written.get("posts")?.documents()).toStrictEqual(
+        served.documents()
+      );
+    }
+  });
+
+  it.each<[string, (post: Post) => object | string]>([
+    ["read twice", (post) => [post.body, post.body]],
+    ["spread", (post) => ({ ...post })],
+    ["destructured", ({ body, ...rest }) => [body, rest]],
+    ["written as JSON", (post) => JSON.stringify(post)],
+    ["cloned", (post) => structuredClone(post)],
+    ["listed", (post) => Object.entries(post)],
+    ["frozen", (post) => Object.freeze(post).body],
+    ["assigned", (post) => Object.assign(post, { body: "New" })],
+    ["compared", (post) => post],
+  ])(
+    "gives documents in dev that act like plain objects when %s",
+    async (_, use) => {
+      const { project, server: dev } = await start({
+        "content/posts/hello.md": `${HELLO}— 'Body' 👋\n`,
+      });
+
+      const posts = await loadPosts(dev);
+      const [served] = posts.documents();
+      const written = await importWritten(project.root);
+      const [plain] = written.get("posts")?.documents() ?? [];
+
+      if (served === undefined || plain === undefined) {
+        throw new Error("no documents");
+      }
+
+      expect(use(served)).toStrictEqual(use(plain));
+      expect(served).toStrictEqual(plain);
+    }
+  );
+
+  it("serves a body with half of a surrogate pair, which UTF-8 can't hold", async () => {
+    const { server: dev } = await start({
+      "content/posts/hello.md": HELLO,
+      "tomekit.config.ts": config.replace(
+        "return {",
+        'return { body: "\\uD83D|",'
+      ),
+    });
+
+    const posts = await loadPosts(dev);
+
+    expect(posts.get("hello")?.body).toBe("\uD83D|");
+  });
+
+  it("still gives a page the bodies it hasn't read when .tomekit is deleted", async () => {
+    const { project, server: dev } = await start({
+      "content/posts/hello.md": `${HELLO}Body\n`,
+    });
+
+    const posts = await loadPosts(dev);
+    await rm(path.join(project.root, ".tomekit"), { recursive: true });
+
+    expect(posts.get("hello")?.body).toBe("Body\n");
+  });
+
+  it("keeps no file open for each reload", async () => {
+    const { server: dev } = await start({ "content/posts/hello.md": HELLO });
+
+    await reloadedTitle(dev);
+    const before = await readdir("/dev/fd");
+
+    for (let round = 0; round < 20; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- One reload after the other.
+      await reloadedTitle(dev);
+    }
+
+    const after = await readdir("/dev/fd");
+
+    expect(after.length).toBeLessThan(before.length + 5);
   });
 
   it.each([
@@ -879,29 +997,35 @@ describe("tomekit()", () => {
       .toStrictEqual(["full-reload"]);
   });
 
-  it("reloads the browser when content changes, even though only server code imports it", async () => {
-    const { project, server: dev } = await start({
-      "content/posts/hello.md": HELLO,
-    });
+  it.each([
+    ["a new file", { "content/posts/later.md": LATER }],
+    ["only a body", { "content/posts/hello.md": `${HELLO}Body\n` }],
+  ])(
+    "reloads the browser when %s changes, even though only server code imports it",
+    async (_, edited) => {
+      const { project, server: dev } = await start({
+        "content/posts/hello.md": HELLO,
+      });
 
-    const sent: HotPayload[] = [];
-    dev.environments.client.hot.send = (payload: HotPayload) => {
-      sent.push(payload);
-    };
+      const sent: HotPayload[] = [];
+      dev.environments.client.hot.send = (payload: HotPayload) => {
+        sent.push(payload);
+      };
 
-    await loadPosts(dev);
+      await loadPosts(dev);
 
-    await expect
-      .poll(async () => {
-        await project.write({ "content/posts/later.md": LATER });
+      await expect
+        .poll(async () => {
+          await project.write(edited);
 
-        return sent.some(({ type }) => type === "full-reload");
-      })
-      .toBeTruthy();
+          return sent.some(({ type }) => type === "full-reload");
+        })
+        .toBeTruthy();
 
-    // Lets the rebuild finish before the project is deleted.
-    await loadPosts(dev);
-  });
+      // Lets the rebuild finish before the project is deleted.
+      await loadPosts(dev);
+    }
+  );
 
   it("keeps serving the other files when one is broken", async () => {
     const { messages, server: dev } = await start({

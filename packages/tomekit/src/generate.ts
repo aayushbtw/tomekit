@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
+  existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -10,7 +13,9 @@ import {
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { devDocuments, openBodies } from "./dev-runtime";
 import { createImportModule } from "./import-module";
+import { isString } from "./kind";
 import { createCollection, createCollections, restoreDates } from "./query";
 import {
   importNameOf,
@@ -134,7 +139,7 @@ function imageImports(images: readonly string[], directory: string): string {
 function* contentPieces(
   collections: readonly ModuleCollection[],
   files: ReadonlyMap<string, string> = new Map()
-): Generator<string> {
+): Generator<Buffer | string> {
   const names = collections.map(({ name }) => name).join(",");
 
   const restores =
@@ -160,6 +165,12 @@ const _createCollections = ${createCollections.toString()};
     yield `const _restoreDates = ${restoreDates.toString()};\n`;
   }
 
+  if (files.size > 0) {
+    yield `const _openBodies = ${openBodies.toString()};
+const _devDocuments = ${devDocuments.toString()};
+`;
+  }
+
   for (const { name, serialized } of collections) {
     const file = files.get(name);
 
@@ -168,7 +179,7 @@ const _createCollections = ${createCollections.toString()};
     if (file === undefined) {
       yield* listSource(serialized);
     } else {
-      yield `_restoreDates(...JSON.parse(_readFileSync(${JSON.stringify(file)}, "utf-8")))`;
+      yield `_devDocuments(JSON.parse(_readFileSync(${JSON.stringify(file)}, "utf-8")), _restoreDates, _openBodies)`;
     }
 
     yield ");\n";
@@ -181,7 +192,13 @@ function contentModule(
   collections: readonly ModuleCollection[],
   files?: ReadonlyMap<string, string>
 ): string {
-  return [...contentPieces(collections, files)].join("");
+  let code = "";
+
+  for (const piece of contentPieces(collections, files)) {
+    code += piece.toString();
+  }
+
+  return code;
 }
 
 /**
@@ -237,10 +254,13 @@ async function replaceFile(
   }
 }
 
-const TEXT_BATCH_LENGTH = 65_536;
+const BATCH_BYTES = 65_536;
 
 /** Synchronous, so an older build's text never replaces a newer one's. */
-function replaceFileSync(file: string, pieces: Iterable<string>): void {
+function replaceFileSync(
+  file: string,
+  pieces: Iterable<Buffer | string>
+): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
 
@@ -248,18 +268,25 @@ function replaceFileSync(file: string, pieces: Iterable<string>): void {
     const descriptor = openSync(temporary, "w");
 
     try {
-      let batch = "";
+      const batch = Buffer.allocUnsafeSlow(BATCH_BYTES);
+      let used = 0;
 
       for (const piece of pieces) {
-        batch += piece;
+        const bytes = isString(piece) ? Buffer.from(piece) : piece;
 
-        if (batch.length >= TEXT_BATCH_LENGTH) {
-          writeFileSync(descriptor, batch);
-          batch = "";
+        if (used + bytes.length > BATCH_BYTES) {
+          writeFileSync(descriptor, batch.subarray(0, used));
+          used = 0;
+        }
+
+        if (bytes.length > BATCH_BYTES) {
+          writeFileSync(descriptor, bytes);
+        } else {
+          used += bytes.copy(batch, used);
         }
       }
 
-      writeFileSync(descriptor, batch);
+      writeFileSync(descriptor, batch.subarray(0, used));
     } finally {
       closeSync(descriptor);
     }
@@ -283,40 +310,44 @@ async function writeChanged(file: string, text: string): Promise<boolean> {
   return true;
 }
 
-async function hasText(
-  file: string,
-  pieces: Iterable<string>
-): Promise<boolean> {
-  const current = await readFile(file).catch(() => null);
-
-  if (current === null) {
+/** Compares piece by piece, since the whole file takes as much memory as every document. */
+function hasText(file: string, pieces: Iterable<Buffer | string>): boolean {
+  if (!existsSync(file)) {
     return false;
   }
 
-  let offset = 0;
+  const descriptor = openSync(file, "r");
 
-  for (const piece of pieces) {
-    const bytes = Buffer.from(piece);
-    const end = offset + bytes.length;
+  try {
+    let offset = 0;
 
-    if (!current.subarray(offset, end).equals(bytes)) {
-      return false;
+    for (const piece of pieces) {
+      const bytes = isString(piece) ? Buffer.from(piece) : piece;
+      const current = Buffer.alloc(bytes.length);
+      readSync(descriptor, current, 0, bytes.length, offset);
+
+      if (!current.equals(bytes)) {
+        return false;
+      }
+
+      offset += bytes.length;
     }
 
-    offset = end;
+    return offset === fstatSync(descriptor).size;
+  } finally {
+    closeSync(descriptor);
   }
-
-  return offset === current.length;
 }
 
-async function writeContent(
+/** Synchronous, like `replaceFileSync`. */
+function writeContent(
   directory: string,
-  pieces: () => Iterable<string>,
+  pieces: () => Iterable<Buffer | string>,
   { knownToDiffer }: { knownToDiffer: boolean }
-): Promise<void> {
+): void {
   const file = path.join(directory, "content.js");
 
-  if (!knownToDiffer && (await hasText(file, pieces()))) {
+  if (!knownToDiffer && hasText(file, pieces())) {
     return;
   }
 

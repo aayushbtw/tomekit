@@ -4,6 +4,7 @@ import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
+import type { BodyStore } from "./body-store";
 import { escapeGlob, hasStableEntries, isMissing, REBUILDS } from "./directory";
 import type { Glob } from "./directory";
 import {
@@ -130,6 +131,7 @@ interface SharedByEntries {
   profile: Profile | undefined;
   readFiles: Set<string>;
   root: string;
+  store: BodyStore | undefined;
 }
 
 const stableEntryHashes = new WeakMap<Entry, string>();
@@ -544,13 +546,13 @@ async function transformSource(
   name: string,
   collection: CollectionConfig,
   source: Source<object>,
-  { dev, profile, readFiles, root }: SharedByEntries
+  { dev, profile, readFiles, root, store }: SharedByEntries
 ): Promise<TransformedDocument | TransformSkip> {
   profile?.run("transform");
   const recorded = new Map<string, FileRead>();
   const readWith = fileReader(root, recorded, readFiles);
 
-  const result: unknown = await timed(profile, "transform", () =>
+  const returned: unknown = timed(profile, "transform", () =>
     collection.transform
       ? collection.transform(source, {
           collection: name,
@@ -561,6 +563,9 @@ async function transformSource(
         })
       : {}
   );
+
+  // Awaiting a finished result would hold every entry's body in memory at once.
+  const result: unknown = isPlainObject(returned) ? returned : await returned;
 
   if (result instanceof Skipped) {
     return { reads: [...recorded.values()], skipReason: result[REASON] };
@@ -586,7 +591,7 @@ async function transformSource(
   }
 
   const contents = timed(profile, "serialize", () =>
-    documentContents(document)
+    documentContents(document, store)
   );
 
   return {
@@ -832,6 +837,7 @@ async function loadCollection(
     profile,
     readFiles = new Set(),
     rebuilds = false,
+    store,
     watched = [],
   }: {
     cache?: EntryCache;
@@ -842,6 +848,8 @@ async function loadCollection(
     profile?: Profile;
     readFiles?: Set<string>;
     rebuilds?: boolean;
+    /** Holds the documents' bodies, when they stay on disk. */
+    store?: BodyStore;
     /** Receives each `watch` call as it happens, so a caller can match changes while `load` runs. */
     watched?: WatchGroup[];
   } = {}
@@ -918,7 +926,7 @@ async function loadCollection(
 
   const before = new Map(cache);
   const stable = hasStableEntries(collection.loader.load);
-  const shared = { dev, profile, readFiles, root };
+  const shared = { dev, profile, readFiles, root, store };
 
   const results = await Promise.all(
     loaded.entries.map(async (entry, index): Promise<EntryResult> => {

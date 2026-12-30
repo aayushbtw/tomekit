@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import path from "node:path";
 
+import type { BodyStore } from "./body-store";
 import {
   TransformMetadataError,
   TransformResultError,
@@ -8,15 +9,14 @@ import {
 } from "./errors";
 import { GENERATED_MODULES, valueModuleSource } from "./generate";
 import type { Source, TransformResult } from "./index";
+import { isString } from "./kind";
 import { isFileModule, moduleSourceOf } from "./module";
 import type { FileModule } from "./module";
 import type { Locate } from "./parse";
 import { serializeDocument } from "./serialize";
-import type { SerializedDocument } from "./serialize";
+import type { JsonDocument, SerializedDocument } from "./serialize";
 import { assertContentValue, isFields, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
-
-type JsonDocument = Extract<SerializedDocument, { json: string }>;
 
 type DocumentContents =
   | { metadata: ContentValue; serialized: JsonDocument }
@@ -142,8 +142,26 @@ function documentMetadata(document: ContentValue): ContentValue {
   return isFields(document) ? document.metadata : undefined;
 }
 
-function documentContents(document: ContentValue): DocumentContents {
+/** With a `store`, the body goes there when JSON holds the rest of the document. */
+function documentContents(
+  document: ContentValue,
+  store?: BodyStore
+): DocumentContents {
   const metadata = documentMetadata(document);
+
+  if (store !== undefined && isFields(document)) {
+    const { body } = document;
+
+    // UTF-8 can't hold half of a surrogate pair.
+    if (isString(body) && body.isWellFormed()) {
+      const rest = serializeDocument({ ...document, body: null });
+
+      if ("json" in rest) {
+        return { metadata, serialized: { ...rest, body: store.add(body) } };
+      }
+    }
+  }
+
   const serialized = serializeDocument(document);
 
   return "json" in serialized

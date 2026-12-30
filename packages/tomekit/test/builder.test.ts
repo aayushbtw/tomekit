@@ -4,6 +4,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -1503,5 +1504,189 @@ export default defineConfig({
     expect(errors.map((error) => error.message)).toContain(
       'content/posts/hello.md: fileModule("components/intro.js") points at a file that does not exist. Pass a path relative to the project root, eg `file.path`.'
     );
+  });
+});
+
+const rendering = `
+import { z } from "zod";
+import { defineConfig, directory } from ${JSON.stringify(SOURCE)};
+
+export default defineConfig({
+  collections: {
+    posts: {
+      loader: directory("content/posts"),
+      schema: z.object({ title: z.string() }),
+      transform: ({ body, metadata }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+
+        return { body: \`<p class="a">\${body}</p>\`, metadata: { ...metadata, date: new Date(0) } };
+      },
+    },
+  },
+});
+`;
+
+/** A dev server's builder. `load` gives its module and how many transforms ran. */
+function devBuilder(root: string) {
+  const builder = new ContentBuilder({
+    configPath: path.join(root, "tomekit.config.ts"),
+    dev: true,
+    rebuilds: true,
+    root,
+  });
+
+  return {
+    close() {
+      builder.close();
+    },
+    async load(changed?: string) {
+      globalThis.tomekitTransforms = 0;
+
+      if (changed !== undefined) {
+        builder.changed(path.join(root, changed));
+      }
+
+      const { code } = await builder.load();
+
+      return { code: code(), transforms: globalThis.tomekitTransforms };
+    },
+  };
+}
+
+async function bodiesFiles(root: string) {
+  const folder = path.join(root, ".tomekit/cache/dev");
+  const names = await readdir(folder, { recursive: true });
+
+  return names
+    .filter((name) => name.endsWith(".txt"))
+    .map((name) => path.join(folder, name));
+}
+
+async function createRendered() {
+  return await createCachedProject({
+    "content/posts/draft.md": "---\ntitle: Draft\n---\n'Draft' \\ é 👋\n",
+    "content/posts/hello.md": `${HELLO}Hello\n`,
+    "tomekit.config.ts": rendering,
+  });
+}
+
+describe("the bodies a dev server keeps on disk", () => {
+  it("serve again after a restart, which reruns no transform and leaves content.js alone", async () => {
+    const { root } = await createRendered();
+    const content = path.join(root, ".tomekit/content.js");
+
+    const cold = await devBuilder(root).load();
+    const before = await stat(content);
+    const warm = await devBuilder(root).load();
+    const after = await stat(content);
+
+    expect(cold.transforms).toBe(2);
+    expect(warm).toStrictEqual({ ...cold, transforms: 0 });
+    await expect(readFile(content, "utf-8")).resolves.toBe(cold.code);
+    expect(after.ino).toBe(before.ino);
+  });
+
+  it("give the module a build gives", async () => {
+    const { root } = await createRendered();
+
+    const dev = await devBuilder(root).load();
+    const built = await buildInNewProcess(root);
+
+    expect(dev.code).toBe(built.code);
+  });
+
+  it.each<[string, (file: string, bytes: Buffer) => Promise<void>]>([
+    [
+      "cut short",
+      async (file, bytes) => {
+        await writeFile(file, bytes.subarray(0, -1));
+      },
+    ],
+    [
+      "changed",
+      async (file, bytes) => {
+        await writeFile(file, Buffer.from(bytes).fill("x", 0, 1));
+      },
+    ],
+    [
+      "deleted",
+      async (file) => {
+        await rm(file);
+        // As in a new process, which has no file open.
+        globalThis.tomekitOpenBodies = undefined;
+      },
+    ],
+  ])("are built again when their file was %s", async (_, damage) => {
+    const { root } = await createRendered();
+    const cold = await devBuilder(root).load();
+    const [file = ""] = await bodiesFiles(root);
+    await damage(file, await readFile(file));
+
+    await expect(devBuilder(root).load()).resolves.toStrictEqual(cold);
+  });
+
+  it("stay apart when two dev servers run in one project", async () => {
+    const { root, write } = await createRendered();
+    const first = devBuilder(root);
+    const second = devBuilder(root);
+    await Promise.all([first.load(), second.load()]);
+
+    const file = "content/posts/hello.md";
+    await write({ [file]: `${HELLO}First\n` });
+    const edited = await first.load(file);
+    await write({ [file]: `${HELLO}Second\n` });
+    const last = await second.load(file);
+    const caughtUp = await first.load(file);
+    const restarted = await devBuilder(root).load();
+
+    expect(edited.code).toContain("First");
+    expect(last.code).toContain("Second");
+    expect(caughtUp.code).toBe(last.code);
+    expect(restarted).toStrictEqual({ ...last, transforms: 0 });
+  });
+
+  it("take a bounded amount of disk however often content changes, also after .tomekit is deleted", async () => {
+    const { root, write } = await createRendered();
+    const builder = devBuilder(root);
+    const file = "content/posts/hello.md";
+    const text = "text ".repeat(60_000);
+    const first = await builder.load();
+
+    for (let edit = 1; edit <= 40; edit += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- One edit after the other.
+      await write({ [file]: `${HELLO}${edit} ${text}\n` });
+      // oxlint-disable-next-line no-await-in-loop -- One edit after the other.
+      await builder.load(file);
+    }
+
+    const files = await bodiesFiles(root);
+
+    const stats = await Promise.all(
+      files.map(async (name) => await stat(name))
+    );
+
+    await rm(path.join(root, ".tomekit"), { recursive: true });
+    await write({ [file]: `${HELLO}Hello\n` });
+    const last = await builder.load(file);
+    const restarted = await devBuilder(root).load();
+
+    // Forty bodies of 300 KB would take 12 MB.
+    expect(stats.reduce((sum, { size }) => sum + size, 0)).toBeLessThan(5e6);
+    expect(last.code).toBe(first.code);
+    expect(restarted).toStrictEqual({ ...first, transforms: 0 });
+  });
+
+  it("are deleted once the dev server that wrote them has closed and another has started", async () => {
+    const { root } = await createRendered();
+    const closed = devBuilder(root);
+    await closed.load();
+    const before = await bodiesFiles(root);
+    closed.close();
+
+    await devBuilder(root).load();
+    const after = await bodiesFiles(root);
+
+    expect(after).toHaveLength(1);
+    expect(after).not.toStrictEqual(before);
   });
 });
