@@ -11,8 +11,7 @@ import type { Source, TransformResult } from "./index";
 import { isFileModule, moduleSourceOf } from "./module";
 import type { FileModule } from "./module";
 import type { Locate } from "./parse";
-import type { Skipped } from "./skipped";
-import { assertContentValue, isPlainObject } from "./value";
+import { assertContentValue, isFields, isPlainObject } from "./value";
 import type { ContentValue } from "./value";
 
 const RESULT_FIELDS = new Set(["body", "metadata"]);
@@ -127,11 +126,15 @@ function buildDocument(
   return { document, moduleImages, moduleText, module };
 }
 
+function documentMetadata(document: ContentValue): ContentValue {
+  return isFields(document) ? document.metadata : undefined;
+}
+
 interface LoadedDocument {
   /** Relative to the root, or `undefined` when the loader gave no file. */
   file: string | undefined;
   locate: Locate | undefined;
-  output: ContentValue | Skipped;
+  metadata: ContentValue;
   slug: string;
 }
 
@@ -143,6 +146,7 @@ interface LoadedCollection {
 export {
   assertTransformResult,
   buildDocument,
+  documentMetadata,
   type LoadedCollection,
   type LoadedDocument,
   moduleKey,

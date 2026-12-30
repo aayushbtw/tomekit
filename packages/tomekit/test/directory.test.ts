@@ -8,7 +8,7 @@ import { loadCollection } from "../src/collection";
 import { directory } from "../src/directory";
 import { defineCollection } from "../src/index";
 import { Profile } from "../src/profile";
-import { createProject } from "./project";
+import { createProject, outputs } from "./project";
 
 async function project(files: Record<string, string>) {
   const created = await createProject(files);
@@ -23,10 +23,6 @@ const posts = defineCollection({
     title: z.string(),
   }),
 });
-
-function outputs(documents: { output: unknown }[]) {
-  return documents.map((document) => document.output);
-}
 
 function messages(errors: readonly Error[]) {
   return errors.map((error) => error.message);

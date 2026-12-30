@@ -3,8 +3,7 @@ import { ContentError } from "./errors";
 import type { Issue } from "./errors";
 import { label } from "./errors/content-error";
 import { isNumber, isString } from "./kind";
-import { Skipped } from "./skipped";
-import { isFields, valuesAt } from "./value";
+import { valuesAt } from "./value";
 
 /** Key paths whose values no two documents may share, keyed by the collection whose metadata holds them. */
 type Unique = Readonly<Record<string, readonly string[]>>;
@@ -45,18 +44,12 @@ function checkUnique(
     );
 
     for (const document of collection.documents) {
-      const { output } = document;
-
-      if (output instanceof Skipped || !isFields(output)) {
-        continue;
-      }
-
       const held: { owners: Owners; value: number | string }[] = [];
       const issues: Issue[] = [];
 
       for (const [path, owners] of paths) {
         for (const { keys, value } of valuesAt(
-          output.metadata,
+          document.metadata,
           path.split(".")
         )) {
           if (!isString(value) && !isNumber(value)) {

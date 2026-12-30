@@ -6,7 +6,7 @@ import { hasStableEntries, isReplayable } from "../src/directory";
 import { file } from "../src/file";
 import type { FileOptions } from "../src/file";
 import { defineCollection } from "../src/index";
-import { createProject } from "./project";
+import { createProject, outputs } from "./project";
 
 const schema = z.strictObject({
   name: z.string(),
@@ -27,7 +27,7 @@ async function load(
   );
 
   return {
-    documents: documents.map((document) => document.output),
+    documents: outputs(documents),
     errors: errors.map((error) => error.message),
     warnings,
   };
