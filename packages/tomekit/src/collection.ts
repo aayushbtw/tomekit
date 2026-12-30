@@ -565,7 +565,10 @@ async function transformSource(
   );
 
   // Awaiting a finished result would hold every entry's body in memory at once.
-  const result: unknown = isPlainObject(returned) ? returned : await returned;
+  const result: unknown =
+    isPlainObject(returned) && !("then" in returned)
+      ? returned
+      : await returned;
 
   if (result instanceof Skipped) {
     return { reads: [...recorded.values()], skipReason: result[REASON] };

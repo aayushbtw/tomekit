@@ -1675,6 +1675,40 @@ describe("the bodies a dev server keeps on disk", () => {
     expect(restarted).toStrictEqual({ ...first, transforms: 0 });
   });
 
+  it("serve again after another dev server closed and only one collection was edited", async () => {
+    const { root, write } = await createRendered();
+    await write({
+      "content/pages/about.md": `${HELLO}About\n`,
+      "tomekit.config.ts": rendering.replace(
+        "collections: {",
+        `collections: {
+    pages: {
+      loader: directory("content/pages"),
+      schema: z.object({ title: z.string() }),
+      transform: ({ body }) => {
+        globalThis.tomekitTransforms = (globalThis.tomekitTransforms ?? 0) + 1;
+
+        return { body };
+      },
+    },`
+      ),
+    });
+    const running = devBuilder(root);
+    const other = devBuilder(root);
+    await running.load();
+    await other.load();
+    other.close();
+
+    const file = "content/posts/hello.md";
+    await write({ [file]: `${HELLO}Edited\n` });
+    const edited = await running.load(file);
+    // A new process has no file open.
+    globalThis.tomekitOpenBodies?.files.clear();
+    const restarted = await devBuilder(root).load();
+
+    expect(restarted).toStrictEqual({ ...edited, transforms: 0 });
+  });
+
   it("are deleted once the dev server that wrote them has closed and another has started", async () => {
     const { root } = await createRendered();
     const closed = devBuilder(root);

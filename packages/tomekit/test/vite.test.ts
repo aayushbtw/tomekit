@@ -554,6 +554,10 @@ describe("tomekit()", () => {
     ["listed", (post) => Object.entries(post)],
     ["frozen", (post) => Object.freeze(post).body],
     ["assigned", (post) => Object.assign(post, { body: "New" })],
+    [
+      "assigned after sealing",
+      (post) => Object.assign(Object.seal(post), { body: "New" }),
+    ],
     ["compared", (post) => post],
   ])(
     "gives documents in dev that act like plain objects when %s",

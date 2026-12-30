@@ -17,6 +17,7 @@ import type {
   WatchGroup,
 } from "./collection";
 import { configIssues } from "./config";
+import { removeFolders } from "./dev-documents";
 import { GLOB_ESCAPE, isReplayable } from "./directory";
 import { moduleKey } from "./document";
 import {
@@ -1012,12 +1013,17 @@ class ContentBuilder {
     }[],
     bodiesFile: string | undefined
   ): Promise<void> {
+    // Any saved cache can point into one, since another dev server can have written it.
+    const stopped = this.#store?.stoppedFolders() ?? [];
+
     await Promise.all(
       loaded.map(async ({ cache, cacheChanged, name, saved }) => {
         if (
           saved !== undefined &&
           cache !== undefined &&
-          (cacheChanged || this.#savedBodies.get(name) !== bodiesFile)
+          (cacheChanged ||
+            stopped.length > 0 ||
+            this.#savedBodies.get(name) !== bodiesFile)
         ) {
           this.#savedBodies.set(name, bodiesFile);
 
@@ -1031,7 +1037,7 @@ class ContentBuilder {
       })
     );
 
-    this.#store?.removeStopped();
+    removeFolders(stopped);
   }
 
   #writeContent(

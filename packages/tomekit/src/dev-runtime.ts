@@ -100,11 +100,13 @@ function devDocuments(
     const place = places[index] ?? null;
 
     if (bodies !== undefined && place !== null) {
+      let read = () => bodies.bytes(...place).toString("utf-8");
+
       Object.defineProperty(document, "body", {
         configurable: true,
         enumerable: true,
         get() {
-          const value = bodies.bytes(...place).toString("utf-8");
+          const value = read();
 
           // Not `Object.defineProperty`, which throws on a document someone froze.
           globalThis.Reflect.defineProperty(document, "body", {
@@ -116,7 +118,18 @@ function devDocuments(
 
           return value;
         },
-        set(value) {
+        set(value: string) {
+          // A sealed document's `body` can change, but can't become a plain property.
+          if (
+            this === document &&
+            Object.isSealed(this) &&
+            !Object.isFrozen(this)
+          ) {
+            read = () => value;
+
+            return;
+          }
+
           Object.defineProperty(this, "body", {
             configurable: true,
             enumerable: true,

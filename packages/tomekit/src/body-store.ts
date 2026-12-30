@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { closedFolders, removeStoppedFolders } from "./dev-documents";
+import { closedFolders, stoppedFolders } from "./dev-documents";
 import { openBodies } from "./dev-runtime";
 import { createBodiesFile, StoredBody } from "./stored-body";
 import type { BodiesFile } from "./stored-body";
@@ -25,11 +25,11 @@ class BodyStore {
     closedFolders.add(this.#folder);
   }
 
-  /** Deletes the files of stopped dev servers. Call it once no saved cache points into one. */
-  removeStopped(): void {
+  stoppedFolders(): string[] {
     // Two servers can share a builder, and only one of them closed.
     closedFolders.delete(this.#folder);
-    removeStoppedFolders(path.dirname(this.#folder));
+
+    return stoppedFolders(path.dirname(this.#folder));
   }
 
   add(body: string): StoredBody {

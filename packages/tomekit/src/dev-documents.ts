@@ -24,22 +24,26 @@ function isRunning(pid: number): boolean {
   }
 }
 
-function removeStoppedFolders(directory: string) {
+function stoppedFolders(directory: string): string[] {
   const names = existsSync(directory) ? readdirSync(directory) : [];
 
-  for (const name of names) {
+  return names.flatMap((name) => {
     const pid = /^(?<pid>\d+)-[\da-f-]+$/u.exec(name)?.groups?.pid;
     const folder = path.join(directory, name);
 
-    if (
-      pid !== undefined &&
+    return pid !== undefined &&
       (closedFolders.has(folder) || !isRunning(Number(pid)))
-    ) {
-      try {
-        rmSync(folder, { force: true, recursive: true });
-      } catch {
-        // Another process that starts now can be removing it too.
-      }
+      ? [folder]
+      : [];
+  });
+}
+
+function removeFolders(folders: readonly string[]) {
+  for (const folder of folders) {
+    try {
+      rmSync(folder, { force: true, recursive: true });
+    } catch {
+      // Another process that starts now can be removing it too.
     }
   }
 }
@@ -54,7 +58,7 @@ function writeDevDocuments(
   bodiesFile: string | undefined
 ): ReadonlyMap<string, string> {
   if (!existsSync(folder)) {
-    removeStoppedFolders(path.dirname(folder));
+    removeFolders(stoppedFolders(path.dirname(folder)));
   }
 
   const files = new Map<string, string>();
@@ -73,4 +77,4 @@ function writeDevDocuments(
   return files;
 }
 
-export { closedFolders, removeStoppedFolders, writeDevDocuments };
+export { closedFolders, removeFolders, stoppedFolders, writeDevDocuments };
